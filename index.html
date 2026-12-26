@@ -3,241 +3,335 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080d1b">
-  <meta name="description" content="OBSYQRA — komunitas futuristik di ekosistem Solana. Build Beyond Boundaries.">
+  <meta name="theme-color" content="#050817">
+  <meta name="description" content="OBSYQRA — komunitas futuristik dalam ekosistem Solana. Build Beyond Boundaries.">
   <title>OBSYQRA | Build Beyond Boundaries</title>
   <style>
     :root{
-      --bg:#070b18;--panel:#101a31;--panel2:#0c1428;--line:#263657;
-      --cyan:#52e6f2;--blue:#638cff;--purple:#bd62ff;--white:#f4f7ff;
-      --muted:#a6b4cf;--max:1160px
+      --bg:#050817;--panel:#0b1430;--panel2:#0d1b39;--line:#20365d;
+      --cyan:#45e8f4;--blue:#547cff;--purple:#c04cff;
+      --white:#f5f7ff;--muted:#a5b1cc;--soft:#7483a5;
+      --radius:20px;--max:1120px;
     }
     *{box-sizing:border-box}
     html{scroll-behavior:smooth;scroll-padding-top:88px}
-    body{margin:0;background:radial-gradient(ellipse at 78% 8%,#202e68 0,transparent 34%),radial-gradient(ellipse at 10% 48%,#111b3c 0,transparent 34%),var(--bg);color:var(--white);font-family:Inter,Arial,sans-serif;line-height:1.65}
-    a{color:inherit}
-    .container{width:min(var(--max),92%);margin:auto}
-    header{position:sticky;top:0;z-index:20;background:rgba(7,11,24,.91);backdrop-filter:blur(14px);border-bottom:1px solid rgba(99,140,255,.22)}
-    .nav{min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:18px}
-    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:900;letter-spacing:4px;color:var(--cyan);white-space:nowrap}
-    .brand img{width:42px;height:42px;object-fit:contain;border-radius:50%}
-    nav{display:flex;align-items:center;gap:24px}
-    nav a{text-decoration:none;color:var(--muted);font-size:14px}
-    nav a:hover{color:var(--white)}
-    button,.btn{border:0;border-radius:12px;padding:12px 18px;background:linear-gradient(110deg,var(--cyan),var(--purple));color:#07101b;font-weight:800;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
-    button:focus-visible,a:focus-visible{outline:3px solid var(--cyan);outline-offset:3px}
-    .btn.secondary,button.secondary{background:transparent;color:var(--white);border:1px solid #52658b}
-    .hero{padding:70px 0 58px;min-height:570px;display:grid;grid-template-columns:1.1fr .9fr;align-items:center;gap:35px}
-    .eyebrow,.kicker{color:var(--cyan);font-size:12px;font-weight:800;letter-spacing:3px;text-transform:uppercase}
-    h1{font-size:clamp(42px,7vw,78px);line-height:1.02;letter-spacing:-2px;margin:15px 0}
-    .gradient{background:linear-gradient(90deg,var(--cyan),var(--blue),var(--purple));background-clip:text;-webkit-background-clip:text;color:transparent}
-    .hero p{max-width:650px;color:var(--muted);font-size:17px}
-    .actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
-    .hero-art{position:relative;display:flex;align-items:center;justify-content:center;min-height:340px}
-    .hero-art img{width:min(100%,390px);max-height:390px;object-fit:contain;filter:drop-shadow(0 0 35px rgba(82,230,242,.22))}
-    .hero-glow{position:absolute;width:75%;height:75%;border-radius:50%;background:radial-gradient(circle,rgba(99,140,255,.22),transparent 68%);z-index:-1}
-    .banner{width:100%;display:block;border:1px solid rgba(99,140,255,.3);border-radius:20px;overflow:hidden;background:#0d1430}
-    .banner img{width:100%;display:block;max-height:300px;object-fit:cover}
-    .section{padding:58px 0}
-    .section-title{font-size:clamp(26px,4vw,36px);line-height:1.2;margin:0 0 8px}
-    .subtitle{color:var(--muted);margin:0 0 24px}
-    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-    .card{background:linear-gradient(145deg,rgba(22,37,65,.94),rgba(12,21,41,.96));border:1px solid var(--line);border-radius:18px;padding:23px;min-width:0}
-    .card h3{margin:0 0 9px;font-size:19px}
-    .card p{color:var(--muted);margin:0}
-    .symbol{font-size:24px;color:var(--cyan);margin-bottom:8px}
-    .number{font-size:clamp(21px,3vw,28px);font-weight:900;color:var(--cyan);overflow-wrap:anywhere}
-    .notice{border-left:3px solid var(--cyan);padding:16px 18px;background:rgba(20,33,58,.9);border-radius:8px;color:var(--muted)}
-    .split{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-    .wallet{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-    .address{font-size:13px;color:var(--cyan);overflow-wrap:anywhere}
-    .status{font-size:14px;color:var(--muted)}
-    .roadmap{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-    .step{border-top:2px solid var(--cyan);padding-top:16px}
-    .step b{color:var(--cyan);font-size:12px;letter-spacing:2px}
-    .step h3{margin:8px 0}
-    .step p{color:var(--muted);margin:0}
-    .community-cta{text-align:center;padding:38px 22px;background:linear-gradient(120deg,rgba(22,37,65,.96),rgba(40,22,76,.88));border:1px solid var(--line);border-radius:22px}
-    .community-cta p{color:var(--muted);max-width:650px;margin:10px auto 22px}
-    footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-size:13px}
-    .footer-row{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center}
-    .small{font-size:12px;color:var(--muted)}
-    @media(max-width:760px){
-      .nav{min-height:68px}.brand{letter-spacing:2px}.brand img{width:36px;height:36px}
-      nav{gap:12px}nav a{font-size:12px}
-      #walletBtn{padding:10px 11px;font-size:12px}
-      .hero{grid-template-columns:1fr;padding:58px 0 35px;min-height:unset;gap:10px}
-      .hero-art{min-height:230px}.hero-art img{max-height:260px;width:260px}
-      .grid,.roadmap{grid-template-columns:1fr}
-      .split{grid-template-columns:1fr}
-      .section{padding:40px 0}
-      .banner img{min-height:130px;object-fit:cover}
+    body{
+      margin:0;color:var(--white);font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif;
+      line-height:1.65;background:
+      radial-gradient(ellipse at 85% 8%,rgba(43,62,150,.28),transparent 36%),
+      radial-gradient(ellipse at 8% 45%,rgba(0,183,220,.09),transparent 30%),var(--bg);
     }
-    @media(max-width:420px){nav a{display:none}.nav{gap:8px}.brand{font-size:14px}}
+    a{color:inherit}
+    img{max-width:100%;display:block}
+    .wrap{width:min(var(--max),calc(100% - 40px));margin-inline:auto}
+    .topbar{
+      position:sticky;top:0;z-index:20;background:rgba(5,8,23,.92);
+      border-bottom:1px solid rgba(69,232,244,.16);backdrop-filter:blur(16px)
+    }
+    .nav{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:18px}
+    .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:900;letter-spacing:3px;color:var(--cyan);font-size:14px}
+    .brand img{width:38px;height:38px;object-fit:contain}
+    .links{display:flex;align-items:center;gap:24px}
+    .links a{text-decoration:none;color:var(--muted);font-size:13px}
+    .links a:hover{color:var(--cyan)}
+    .btn{
+      display:inline-flex;align-items:center;justify-content:center;gap:8px;
+      border:1px solid transparent;border-radius:12px;padding:12px 17px;
+      color:#06101e;background:linear-gradient(110deg,var(--cyan),#7e8dff 58%,var(--purple));
+      font-weight:800;font-size:13px;text-decoration:none;cursor:pointer
+    }
+    .btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+    .btn:disabled{opacity:.6;cursor:wait;transform:none}
+    .btn-outline{background:transparent;color:var(--white);border-color:#435276}
+    .hero{padding:76px 0 48px;display:grid;grid-template-columns:1.1fr .9fr;align-items:center;gap:34px;min-height:550px}
+    .eyebrow{font-size:12px;letter-spacing:3px;font-weight:900;color:var(--cyan);text-transform:uppercase}
+    h1{font-size:clamp(42px,7vw,76px);line-height:1.04;letter-spacing:-2px;margin:16px 0}
+    .gradient{background:linear-gradient(90deg,var(--cyan),#668cff,var(--purple));background-clip:text;-webkit-background-clip:text;color:transparent}
+    .lead{max-width:650px;color:var(--muted);font-size:17px;margin:0}
+    .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:25px}
+    .prelaunch{margin-top:22px;color:var(--soft);font-size:13px;max-width:600px}
+    .hero-visual{display:flex;justify-content:center;align-items:center;min-width:0}
+    .coin{width:min(100%,390px);filter:drop-shadow(0 0 34px rgba(40,203,255,.22))}
+    .banner{width:100%;border:1px solid rgba(100,130,255,.25);border-radius:18px;overflow:hidden;margin:24px 0 8px}
+    .banner img{width:100%;aspect-ratio:3/1;object-fit:cover}
+    section{padding:52px 0}
+    .section-head{margin-bottom:22px}
+    .kicker{font-size:11px;letter-spacing:2.5px;color:var(--cyan);font-weight:900;text-transform:uppercase}
+    h2{font-size:clamp(26px,4vw,34px);line-height:1.2;margin:7px 0}
+    .sub{color:var(--muted);margin:0;font-size:16px}
+    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+    .card{
+      min-width:0;padding:22px;border:1px solid var(--line);border-radius:var(--radius);
+      background:linear-gradient(145deg,rgba(17,34,68,.9),rgba(7,15,36,.94));
+      box-shadow:0 12px 35px rgba(0,0,0,.12)
+    }
+    .card .symbol{font-size:23px;color:var(--cyan);margin-bottom:9px}
+    .card h3{font-size:18px;margin:0 0 9px}
+    .card p{color:var(--muted);margin:0}
+    .token-value{font-size:clamp(21px,3vw,26px);font-weight:900;color:var(--cyan);overflow-wrap:anywhere}
+    .notice{border-left:3px solid var(--cyan);padding:16px 18px;background:rgba(13,29,59,.8);border-radius:0 12px 12px 0;color:var(--muted);margin-top:18px}
+    .notice strong{color:var(--white)}
+    .roadmap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+    .phase{border-top:2px solid var(--cyan);padding-top:15px}
+    .phase small{color:var(--cyan);letter-spacing:2px;font-weight:900}
+    .phase h3{font-size:20px;margin:8px 0}
+    .phase p{color:var(--muted);margin:0}
+    .wallet-box{display:flex;align-items:center;justify-content:space-between;gap:18px}
+    .wallet-info{min-width:0}
+    .wallet-info p{margin:4px 0;color:var(--muted);font-size:14px}
+    #walletAddress{color:var(--cyan);font-size:13px;overflow-wrap:anywhere;margin-top:8px}
+    .community-panel{
+      text-align:center;padding:36px 24px;border:1px solid #343b76;border-radius:24px;
+      background:radial-gradient(ellipse at 50% 0,rgba(85,72,190,.2),transparent 65%),linear-gradient(120deg,#07142d,#10092d)
+    }
+    .community-panel h2{margin:7px 0}
+    .community-panel p{color:var(--muted);max-width:650px;margin:10px auto 0}
+    footer{border-top:1px solid var(--line);padding:26px 0 34px;color:var(--soft);font-size:12px}
+    .footer-row{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
+    .backtop{
+      position:fixed;right:18px;bottom:20px;width:44px;height:44px;border-radius:50%;
+      display:grid;place-items:center;text-decoration:none;color:white;
+      background:linear-gradient(130deg,#203b72,#48246e);border:1px solid #56618d;z-index:10
+    }
+    .status{font-size:13px;color:var(--muted);margin-top:8px;min-height:20px}
+    @media(max-width:760px){
+      .wrap{width:min(100% - 32px,var(--max))}
+      .nav{min-height:64px;gap:8px}
+      .brand{font-size:12px;letter-spacing:2px}
+      .brand img{width:32px;height:32px}
+      .links{gap:12px}
+      .links a{font-size:11px}
+      .nav>.btn{padding:10px 11px;font-size:11px;white-space:nowrap}
+      .hero{padding:48px 0 28px;min-height:0;grid-template-columns:1fr;gap:20px}
+      .hero-copy{display:contents}
+      .eyebrow{font-size:11px;line-height:1.7}
+      h1{font-size:clamp(39px,11vw,58px);letter-spacing:-1.5px;margin:10px 0}
+      .lead{font-size:16px;line-height:1.7}
+      .hero-visual{grid-row:3}
+      .coin{width:min(68vw,270px)}
+      .actions{margin-top:18px}
+      .prelaunch{margin-top:14px}
+      .banner img{aspect-ratio:16/7}
+      section{padding:38px 0}
+      .section-head{margin-bottom:17px}
+      .sub{font-size:15px;line-height:1.65}
+      .grid{grid-template-columns:1fr;gap:12px}
+      .card{padding:19px;border-radius:16px}
+      .card h3{font-size:18px}
+      .roadmap{grid-template-columns:1fr;gap:22px}
+      .phase{padding:14px 0 0}
+      .wallet-box{align-items:flex-start;flex-direction:column}
+      .wallet-box .btn{width:100%}
+      .community-panel{padding:28px 18px}
+      .backtop{right:13px;bottom:14px}
+    }
+    @media(max-width:390px){
+      .links{gap:8px}
+      .links a{font-size:10px}
+      .nav>.btn{font-size:10px;padding:9px}
+    }
   </style>
 </head>
 <body>
-<header>
-  <div class="container nav">
+<header class="topbar">
+  <div class="wrap nav">
     <a class="brand" href="#home" aria-label="OBSYQRA beranda">
       <img src="assets/obsyqra-coin.png" alt="Logo koin OBSYQRA">
       <span>OBSYQRA</span>
     </a>
-    <nav aria-label="Navigasi utama">
+    <nav class="links" aria-label="Navigasi utama">
       <a href="#about">About</a>
       <a href="#token">Token</a>
       <a href="#community">Community</a>
       <a href="#roadmap">Roadmap</a>
     </nav>
-    <button id="walletBtn" type="button">Connect Phantom</button>
+    <button class="btn" id="walletBtn" type="button">Connect Phantom</button>
   </div>
 </header>
 
-<main id="home" class="container">
+<main id="home" class="wrap">
   <section class="hero">
-    <div>
-      <div class="eyebrow">Solana ecosystem · Pre-launch project</div>
+    <div class="hero-copy">
+      <div class="eyebrow">Solana Ecosystem · Pre-launch Project</div>
       <h1>Build Beyond<br><span class="gradient">Boundaries.</span></h1>
-      <p>OBSYQRA adalah proyek komunitas bertema futuristik yang terinspirasi oleh eksplorasi digital, ide-ide kuantum, dan perkembangan ekosistem Solana.</p>
+      <p class="lead">OBSYQRA adalah proyek komunitas bertema futuristik yang terinspirasi oleh eksplorasi digital, ide-ide kuantum, dan perkembangan ekosistem Solana.</p>
       <div class="actions">
-        <a class="btn" href="#about">Jelajahi proyek</a>
-        <a class="btn secondary" href="#community">Komunitas</a>
+        <a class="btn" href="#about">Jelajahi Proyek</a>
+        <a class="btn btn-outline" href="#community">Komunitas</a>
       </div>
-      <p class="small">Proyek masih dalam tahap persiapan. Token belum dinyatakan aktif sebelum alamat mint dan transaksi peluncuran diverifikasi.</p>
+      <p class="prelaunch">Proyek masih dalam tahap persiapan. Token belum dinyatakan aktif sebelum alamat mint dan transaksi peluncuran diverifikasi.</p>
     </div>
-    <div class="hero-art">
-      <div class="hero-glow"></div>
-      <img src="assets/obsyqra-coin.png" alt="Emblem koin OBSYQRA">
+    <div class="hero-visual">
+      <img class="coin" src="assets/obsyqra-coin.png" alt="Emblem koin OBSYQRA">
     </div>
   </section>
 
-  <a class="banner" href="#community" aria-label="Lihat komunitas OBSYQRA Squad">
-    <img src="assets/obsyqra-banner.png" alt="OBSYQRA Squad — Official Community — Beyond Quantum, Beyond Limits">
-  </a>
+  <div class="banner">
+    <img src="assets/obsyqra-banner.png" alt="OBSYQRA Squad — Beyond Quantum, Beyond Limits">
+  </div>
 
-  <section id="about" class="section">
-    <h2 class="section-title">The OBSYQRA Vision</h2>
-    <p class="subtitle">A community built to explore what comes next.</p>
+  <section id="about">
+    <div class="section-head">
+      <div class="kicker">Our vision</div>
+      <h2>The OBSYQRA Vision</h2>
+      <p class="sub">Komunitas yang dibangun untuk menjelajahi kemungkinan berikutnya.</p>
+    </div>
     <div class="grid">
-      <article class="card"><div class="symbol">✦</div><h3>Futuristic Identity</h3><p>Identitas visual khas yang terinspirasi konsep kuantum dan dunia digital masa depan.</p></article>
-      <article class="card"><div class="symbol">◈</div><h3>Community First</h3><p>Partisipasi terbuka, komunikasi transparan, dan aktivitas komunitas yang positif.</p></article>
-      <article class="card"><div class="symbol">⌁</div><h3>Solana Ecosystem</h3><p>Dipersiapkan sebagai proyek komunitas yang direncanakan hadir di ekosistem blockchain Solana.</p></article>
+      <article class="card">
+        <div class="symbol">✦</div><h3>Futuristic Identity</h3>
+        <p>Identitas visual khas yang terinspirasi konsep kuantum dan dunia digital masa depan.</p>
+      </article>
+      <article class="card">
+        <div class="symbol">◈</div><h3>Community First</h3>
+        <p>Partisipasi terbuka, komunikasi transparan, dan aktivitas komunitas yang positif.</p>
+      </article>
+      <article class="card">
+        <div class="symbol">⌁</div><h3>Solana Ecosystem</h3>
+        <p>Direncanakan sebagai proyek komunitas yang hadir di ekosistem blockchain Solana.</p>
+      </article>
     </div>
   </section>
 
-  <section id="token" class="section">
-    <h2 class="section-title">Token Overview</h2>
-    <p class="subtitle">Informasi awal proyek. Data final akan diumumkan setelah peluncuran diverifikasi.</p>
+  <section id="token">
+    <div class="section-head">
+      <div class="kicker">Token information</div>
+      <h2>Token Overview</h2>
+      <p class="sub">Informasi awal proyek. Data final akan diumumkan setelah peluncuran diverifikasi.</p>
+    </div>
     <div class="grid">
-      <article class="card"><h3>Token Name</h3><div class="number">OBSYQRA</div></article>
-      <article class="card"><h3>Token Ticker</h3><div class="number">$OSYQ</div></article>
-      <article class="card"><h3>Blockchain</h3><div class="number">Solana</div></article>
+      <article class="card"><h3>Token Name</h3><div class="token-value">OBSYQRA</div></article>
+      <article class="card"><h3>Token Ticker</h3><div class="token-value">$OSYQ</div></article>
+      <article class="card"><h3>Blockchain</h3><div class="token-value">Solana</div></article>
     </div>
-    <div class="notice" style="margin-top:18px"><strong>Verifikasi token:</strong> alamat mint, total supply, tautan perdagangan resmi, dan status likuiditas akan ditampilkan hanya setelah token benar-benar dibuat dan diverifikasi. Jangan menganggap token sudah tersedia untuk dibeli.</div>
+    <div class="notice"><strong>Verifikasi token:</strong> alamat mint, total supply, tautan perdagangan resmi, dan status likuiditas akan ditampilkan hanya setelah token benar-benar dibuat dan diverifikasi. Saat ini token belum tersedia untuk dibeli.</div>
   </section>
 
-  <section id="community" class="section">
-    <h2 class="section-title">Community & Airdrop</h2>
-    <p class="subtitle">Season 1 masih berupa rancangan dan belum membuka pendaftaran.</p>
+  <section id="community">
+    <div class="section-head">
+      <div class="kicker">Community program</div>
+      <h2>Community & Airdrop</h2>
+      <p class="sub">Season 1 masih berupa rancangan dan belum membuka pendaftaran.</p>
+    </div>
     <div class="grid">
-      <article class="card"><h3>Season 1</h3><div class="number">Coming Soon</div><p>Rencana kampanye aktivitas komunitas selama 30 hari.</p></article>
-      <article class="card"><h3>Reward Status</h3><div class="number">Belum didanai</div><p>Belum ada reward yang didanai atau dibagikan.</p></article>
-      <article class="card"><h3>Participation</h3><div class="number">Terbuka</div><p>Aturan, syarat, batas poin, dan mekanisme keberatan akan diumumkan sebelum pendaftaran.</p></article>
+      <article class="card"><h3>Season 1</h3><div class="token-value">Coming Soon</div><p>Rencana kampanye aktivitas komunitas selama 30 hari.</p></article>
+      <article class="card"><h3>Reward Status</h3><div class="token-value">Belum didanai</div><p>Belum ada reward yang didanai atau dibagikan.</p></article>
+      <article class="card"><h3>Participation</h3><div class="token-value">Terbuka</div><p>Aturan, syarat, batas poin, dan mekanisme keberatan akan diumumkan sebelum pendaftaran.</p></article>
     </div>
-    <div class="notice" style="margin-top:18px">Poin aktivitas bukan janji memperoleh token. Jangan membayar biaya pendaftaran atau mengirim aset untuk mengklaim airdrop. Jangan pernah membagikan seed phrase atau private key.</div>
+    <div class="notice">Poin aktivitas bukan janji memperoleh token. Jangan membayar biaya pendaftaran atau mengirim aset untuk mengklaim airdrop. Jangan pernah membagikan seed phrase atau private key.</div>
   </section>
 
-  <section id="roadmap" class="section">
-    <h2 class="section-title">Project Roadmap</h2>
-    <p class="subtitle">Tahapan rencana, bukan klaim bahwa semua tahap telah selesai.</p>
+  <section id="roadmap">
+    <div class="section-head">
+      <div class="kicker">Development plan</div>
+      <h2>Project Roadmap</h2>
+      <p class="sub">Tahapan rencana, bukan klaim bahwa semua tahap telah selesai.</p>
+    </div>
     <div class="roadmap">
-      <article class="step"><b>PHASE 01</b><h3>Foundation</h3><p>Identitas merek, website, dokumentasi dasar, dan persiapan komunitas.</p></article>
-      <article class="step"><b>PHASE 02</b><h3>Community</h3><p>Membangun kanal resmi, aturan komunitas, dan rancangan aktivitas Season 1.</p></article>
-      <article class="step"><b>PHASE 03</b><h3>Launch Readiness</h3><p>Memeriksa token, biaya, keamanan, transparansi, serta informasi peluncuran sebelum keputusan dibuat.</p></article>
+      <article class="phase"><small>PHASE 01</small><h3>Foundation</h3><p>Identitas merek, website, dokumentasi dasar, dan persiapan komunitas.</p></article>
+      <article class="phase"><small>PHASE 02</small><h3>Community</h3><p>Membangun kanal resmi, aturan komunitas, dan rancangan aktivitas Season 1.</p></article>
+      <article class="phase"><small>PHASE 03</small><h3>Launch Readiness</h3><p>Memeriksa token, biaya, keamanan, transparansi, serta informasi peluncuran sebelum keputusan dibuat.</p></article>
     </div>
   </section>
 
-  <section class="section">
-    <div class="card wallet">
-      <div>
-        <h2 style="margin:0 0 5px">Wallet Connection</h2>
-        <p id="walletStatus" class="status">Opsional. Hubungkan Phantom untuk menampilkan alamat publik Solana saja.</p>
-        <div id="walletAddress" class="address" aria-live="polite"></div>
+  <section aria-labelledby="walletTitle">
+    <div class="card wallet-box">
+      <div class="wallet-info">
+        <h2 id="walletTitle" style="font-size:22px;margin:0">Wallet Connection</h2>
+        <p>Opsional. Hubungkan Phantom untuk menampilkan alamat publik Solana saja.</p>
+        <div id="walletAddress" aria-live="polite"></div>
+        <div id="walletStatus" class="status" aria-live="polite">Wallet belum terhubung.</div>
       </div>
-      <button id="disconnectBtn" class="secondary" type="button" style="display:none">Disconnect</button>
+      <button class="btn btn-outline" id="disconnectBtn" type="button" hidden>Disconnect</button>
     </div>
-    <p class="small" style="margin-top:10px">Koneksi ini hanya meminta akses alamat publik. Website ini tidak meminta seed phrase, private key, atau tanda tangan transaksi.</p>
+    <p class="sub" style="margin-top:12px">Koneksi ini hanya meminta akses alamat publik. Website tidak meminta seed phrase, private key, atau tanda tangan transaksi.</p>
   </section>
 
-  <section class="section">
-    <div class="community-cta">
-      <div class="eyebrow">OBSYQRA SQUAD</div>
-      <h2 class="section-title">Beyond Quantum. Beyond Limits.</h2>
+  <section>
+    <div class="community-panel">
+      <div class="kicker">OBSYQRA Squad</div>
+      <h2>Beyond Quantum. Beyond Limits.</h2>
       <p>Ikuti perkembangan proyek melalui kanal komunitas resmi setelah tautan sosialnya diumumkan dan diverifikasi.</p>
-      <span class="small">Tautan komunitas resmi: segera diumumkan.</span>
+      <p><strong>Tautan komunitas resmi: segera diumumkan.</strong></p>
     </div>
   </section>
 
-  <section class="section">
-    <div class="notice"><strong>Important Notice</strong><br>
+  <section>
+    <div class="notice">
+      <strong>Important Notice</strong><br>
       OBSYQRA masih dalam tahap persiapan. Website ini tidak menjanjikan keuntungan, kenaikan harga token, atau hadiah airdrop. Informasi token dapat berubah sebelum peluncuran. Selalu verifikasi alamat dan pengumuman melalui kanal resmi. Jangan pernah membagikan recovery phrase atau private key.
     </div>
   </section>
 </main>
 
 <footer>
-  <div class="container footer-row">
-    <div><strong class="brand">OBSYQRA</strong><div>Build Beyond Boundaries.</div></div>
+  <div class="wrap footer-row">
+    <div><strong class="brand">OBSYQRA</strong><br>Build Beyond Boundaries.</div>
     <div>© 2026 OBSYQRA Community Project.</div>
   </div>
 </footer>
+<a class="backtop" href="#home" aria-label="Kembali ke atas">↑</a>
 
 <script>
 (() => {
-  const walletBtn = document.getElementById("walletBtn");
-  const walletStatus = document.getElementById("walletStatus");
-  const walletAddress = document.getElementById("walletAddress");
-  const disconnectBtn = document.getElementById("disconnectBtn");
-  let provider = null;
+  const connectButton = document.getElementById("walletBtn");
+  const disconnectButton = document.getElementById("disconnectBtn");
+  const status = document.getElementById("walletStatus");
+  const addressBox = document.getElementById("walletAddress");
+  let activeProvider = null;
 
-  function getPhantom() {
-    return window.phantom && window.phantom.solana
-      ? window.phantom.solana
-      : (window.solana && window.solana.isPhantom ? window.solana : null);
+  function getProvider() {
+    if (window.phantom && window.phantom.solana) return window.phantom.solana;
+    if (window.solana && window.solana.isPhantom) return window.solana;
+    return null;
+  }
+  function showConnected(address) {
+    addressBox.textContent = address;
+    status.textContent = "Wallet terhubung. Website hanya membaca alamat publik.";
+    connectButton.textContent = "Connected";
+    disconnectButton.hidden = false;
+  }
+  function showDisconnected(message) {
+    addressBox.textContent = "";
+    status.textContent = message || "Wallet belum terhubung.";
+    connectButton.textContent = "Connect Phantom";
+    disconnectButton.hidden = true;
+    activeProvider = null;
   }
 
-  walletBtn.addEventListener("click", async () => {
-    provider = getPhantom();
-    if (!provider || !provider.isPhantom) {
-      walletStatus.textContent = "Phantom tidak terdeteksi. Buka website melalui browser yang mendukung Phantom.";
+  connectButton.addEventListener("click", async () => {
+    const provider = getProvider();
+    if (!provider) {
+      status.textContent = "Phantom tidak terdeteksi. Buka website melalui browser yang mendukung Phantom.";
       return;
     }
-    walletBtn.disabled = true;
-    walletBtn.textContent = "Connecting...";
+    connectButton.disabled = true;
+    status.textContent = "Menunggu konfirmasi koneksi di Phantom...";
     try {
-      const result = await provider.connect();
-      const address = result.publicKey.toString();
-      walletAddress.textContent = address;
-      walletStatus.textContent = "Wallet terhubung. Alamat publik saja.";
-      walletBtn.textContent = "Connected";
-      disconnectBtn.style.display = "inline-flex";
+      const response = await provider.connect();
+      activeProvider = provider;
+      showConnected(response.publicKey.toString());
     } catch (error) {
-      walletStatus.textContent = "Koneksi dibatalkan atau tidak tersedia.";
-      walletBtn.textContent = "Connect Phantom";
+      status.textContent = "Koneksi dibatalkan atau tidak dapat dilakukan.";
     } finally {
-      walletBtn.disabled = false;
+      connectButton.disabled = false;
     }
   });
 
-  disconnectBtn.addEventListener("click", async () => {
+  disconnectButton.addEventListener("click", async () => {
     try {
-      if (provider) await provider.disconnect();
-    } catch (error) {}
-    walletAddress.textContent = "";
-    walletStatus.textContent = "Wallet terputus.";
-    walletBtn.textContent = "Connect Phantom";
-    disconnectBtn.style.display = "none";
+      const provider = activeProvider || getProvider();
+      if (provider && provider.disconnect) await provider.disconnect();
+    } catch (error) {
+      // Tampilan tetap di-reset; tidak ada transaksi blockchain yang dilakukan.
+    }
+    showDisconnected("Wallet berhasil diputus dari tampilan website.");
   });
+
+  const provider = getProvider();
+  if (provider && provider.isConnected && provider.publicKey) {
+    activeProvider = provider;
+    showConnected(provider.publicKey.toString());
+  }
 })();
 </script>
 </body>
