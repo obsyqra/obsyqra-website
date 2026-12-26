@@ -104,6 +104,39 @@
     .status{font-size:13px;color:var(--muted);margin-top:8px;min-height:20px}
     [hidden]{display:none!important}
 
+    /* OBSYQRA Wallet Dashboard v1 */
+    .dashboard-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:18px}
+    .balance-card{background:linear-gradient(130deg,rgba(14,44,76,.95),rgba(35,18,73,.92));border-color:rgba(69,232,244,.35)}
+    .dash-label{font-size:11px;letter-spacing:2px;font-weight:900;color:var(--cyan)}
+    .balance-line{display:flex;align-items:baseline;gap:10px;margin:9px 0 2px;flex-wrap:wrap}
+    #solBalance{font-size:clamp(32px,5vw,48px);font-weight:900;letter-spacing:-1.5px;line-height:1.2;overflow-wrap:anywhere}
+    .sol-unit{font-size:16px;font-weight:800;color:var(--muted)}
+    .dash-muted{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+    .stat-value{font-size:23px;font-weight:850;margin:12px 0 2px}
+    .activity-card{margin-top:18px}
+    .activity-head{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
+    .activity-head h3{font-size:22px;margin:4px 0 0}
+    .refresh-btn{padding:9px 15px;min-height:42px}
+    .transaction-list{display:grid;gap:10px;margin-top:14px}
+    .tx-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 14px;border:1px solid rgba(116,131,165,.22);border-radius:13px;background:rgba(5,8,23,.35)}
+    .tx-main{min-width:0}
+    .tx-title{font-weight:800;font-size:14px}
+    .tx-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+    .tx-link{color:var(--cyan);font-size:12px;font-weight:800;text-decoration:none;white-space:nowrap}
+    .explorer-row{margin-top:14px}
+    .explorer-row a{color:var(--cyan);font-weight:800;text-decoration:none}
+    .dash-disclaimer{font-size:12px;color:var(--soft);margin-top:12px}
+    @media(max-width:760px){
+      .dashboard-grid{grid-template-columns:1fr 1fr}
+      .balance-card{grid-column:1/-1}
+      .tx-row{align-items:flex-start}
+    }
+    @media(max-width:430px){
+      .dashboard-grid{grid-template-columns:1fr}
+      .balance-card{grid-column:auto}
+      .activity-head{align-items:flex-start}
+    }
+
     /* Tablet */
     @media(max-width:980px){
       .wrap{width:min(var(--max),calc(100% - 36px))}
@@ -276,6 +309,44 @@
     <p class="sub" style="margin-top:12px">Koneksi ini hanya meminta akses alamat publik. Website tidak meminta seed phrase, private key, atau tanda tangan transaksi.</p>
   </section>
 
+  <section id="walletDashboard" aria-labelledby="dashboardTitle">
+    <div class="section-head">
+      <div class="kicker">Your Solana overview</div>
+      <h2 id="dashboardTitle">OBSYQRA Wallet Dashboard</h2>
+      <p class="sub">Ringkasan publik wallet yang sedang terhubung. Data dibaca dari jaringan Solana; OBSYQRA tidak menyimpan aset atau private key.</p>
+    </div>
+    <div class="dashboard-grid">
+      <article class="card balance-card">
+        <div class="dash-label">SOL BALANCE</div>
+        <div class="balance-line"><span id="solBalance">—</span><span class="sol-unit">SOL</span></div>
+        <div class="dash-muted" id="balanceUpdated">Hubungkan wallet untuk melihat saldo.</div>
+      </article>
+      <article class="card dash-stat">
+        <div class="dash-label">NETWORK</div>
+        <div class="stat-value">Solana</div>
+        <div class="dash-muted">Mainnet Beta</div>
+      </article>
+      <article class="card dash-stat">
+        <div class="dash-label">WALLET STATUS</div>
+        <div class="stat-value" id="dashboardWalletStatus">Not connected</div>
+        <div class="dash-muted" id="dashboardWalletHint">Belum ada wallet aktif.</div>
+      </article>
+    </div>
+    <div class="card activity-card">
+      <div class="activity-head">
+        <div>
+          <div class="kicker">On-chain activity</div>
+          <h3>Transaksi Terbaru</h3>
+        </div>
+        <button class="btn btn-outline refresh-btn" id="refreshWallet" type="button">↻ Refresh</button>
+      </div>
+      <div id="activityStatus" class="dash-muted">Hubungkan wallet untuk memuat aktivitas publik.</div>
+      <div id="transactionList" class="transaction-list"></div>
+      <div class="explorer-row"><a id="explorerLink" href="https://solscan.io" target="_blank" rel="noopener noreferrer" hidden>Buka wallet di Solscan ↗</a></div>
+    </div>
+    <p class="dash-disclaimer">Informasi saldo dan transaksi bersifat publik dan dapat mengalami keterlambatan. Dashboard ini hanya membaca data; tidak melakukan swap, transfer, atau transaksi.</p>
+  </section>
+
   <section>
     <div class="community-panel">
       <div class="kicker">OBSYQRA Squad</div>
@@ -310,6 +381,131 @@
   const menuButton = document.getElementById("menuToggle");
   const navigation = document.getElementById("mainNav");
   let activeProvider = null;
+  const solBalance = document.getElementById("solBalance");
+  const balanceUpdated = document.getElementById("balanceUpdated");
+  const dashboardWalletStatus = document.getElementById("dashboardWalletStatus");
+  const dashboardWalletHint = document.getElementById("dashboardWalletHint");
+  const activityStatus = document.getElementById("activityStatus");
+  const transactionList = document.getElementById("transactionList");
+  const refreshWalletButton = document.getElementById("refreshWallet");
+  const explorerLink = document.getElementById("explorerLink");
+  let currentWalletAddress = null;
+  let refreshInProgress = false;
+
+  const SOLANA_RPC = "https://api.mainnet-beta.solana.com";
+  const SOLSCAN_ACCOUNT = "https://solscan.io/account/";
+
+  async function rpcCall(method, params) {
+    const response = await fetch(SOLANA_RPC, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: "obsyqra-dashboard",
+        method,
+        params
+      })
+    });
+    if (!response.ok) throw new Error("RPC Solana tidak merespons.");
+    const payload = await response.json();
+    if (payload.error) throw new Error(payload.error.message || "Permintaan RPC gagal.");
+    return payload.result;
+  }
+
+  function shortenAddress(address) {
+    return address ? address.slice(0, 6) + "…" + address.slice(-6) : "";
+  }
+
+  function formatSol(lamports) {
+    return (Number(lamports) / 1_000_000_000).toLocaleString("en-US", {
+      minimumFractionDigits: 4,
+      maximumFractionDigits: 6
+    });
+  }
+
+  function renderDisconnectedDashboard() {
+    currentWalletAddress = null;
+    solBalance.textContent = "—";
+    balanceUpdated.textContent = "Hubungkan wallet untuk melihat saldo.";
+    dashboardWalletStatus.textContent = "Not connected";
+    dashboardWalletHint.textContent = "Belum ada wallet aktif.";
+    activityStatus.textContent = "Hubungkan wallet untuk memuat aktivitas publik.";
+    transactionList.replaceChildren();
+    explorerLink.hidden = true;
+  }
+
+  async function loadWalletDashboard(address) {
+    if (!address || refreshInProgress) return;
+    refreshInProgress = true;
+    currentWalletAddress = address;
+    dashboardWalletStatus.textContent = "Connected";
+    dashboardWalletHint.textContent = shortenAddress(address);
+    explorerLink.href = SOLSCAN_ACCOUNT + encodeURIComponent(address);
+    explorerLink.hidden = false;
+    activityStatus.textContent = "Memuat transaksi terbaru dari Solana...";
+    refreshWalletButton.disabled = true;
+
+    try {
+      const balanceResult = await rpcCall("getBalance", [address, {commitment: "confirmed"}]);
+      if (currentWalletAddress !== address) return;
+      solBalance.textContent = formatSol(balanceResult.value);
+      balanceUpdated.textContent = "Diperbarui " + new Date().toLocaleTimeString("id-ID");
+    } catch (error) {
+      solBalance.textContent = "Tidak tersedia";
+      balanceUpdated.textContent = "Gagal membaca saldo. Coba Refresh.";
+    }
+
+    try {
+      const signatures = await rpcCall("getSignaturesForAddress", [address, {limit: 5, commitment: "confirmed"}]);
+      if (currentWalletAddress !== address) return;
+      transactionList.replaceChildren();
+
+      if (!signatures || signatures.length === 0) {
+        activityStatus.textContent = "Belum ada transaksi yang ditemukan untuk wallet ini.";
+      } else {
+        activityStatus.textContent = "Menampilkan hingga 5 transaksi terbaru.";
+        signatures.forEach((tx) => {
+          const row = document.createElement("div");
+          row.className = "tx-row";
+
+          const main = document.createElement("div");
+          main.className = "tx-main";
+
+          const title = document.createElement("div");
+          title.className = "tx-title";
+          title.textContent = tx.err ? "Transaksi gagal" : "Transaksi tercatat";
+
+          const meta = document.createElement("div");
+          meta.className = "tx-meta";
+          const dateText = tx.blockTime
+            ? new Date(tx.blockTime * 1000).toLocaleString("id-ID")
+            : "Waktu tidak tersedia";
+          meta.textContent = dateText + " · " + shortenAddress(tx.signature);
+
+          const link = document.createElement("a");
+          link.className = "tx-link";
+          link.href = "https://solscan.io/tx/" + encodeURIComponent(tx.signature);
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = "Lihat ↗";
+
+          main.append(title, meta);
+          row.append(main, link);
+          transactionList.append(row);
+        });
+      }
+    } catch (error) {
+      activityStatus.textContent = "Riwayat transaksi tidak dapat dimuat saat ini. Coba Refresh.";
+    } finally {
+      refreshInProgress = false;
+      refreshWalletButton.disabled = false;
+    }
+  }
+
+  refreshWalletButton.addEventListener("click", () => {
+    if (currentWalletAddress) loadWalletDashboard(currentWalletAddress);
+    else activityStatus.textContent = "Hubungkan Phantom terlebih dahulu.";
+  });
 
   menuButton.addEventListener("click", () => {
     const opened = navigation.classList.toggle("open");
@@ -338,6 +534,7 @@
     status.textContent = "Wallet terhubung. Website hanya membaca alamat publik.";
     connectButton.textContent = "Connected";
     disconnectButton.hidden = false;
+    loadWalletDashboard(address);
   }
 
   function showDisconnected(message) {
@@ -346,6 +543,7 @@
     connectButton.textContent = "Connect Phantom";
     disconnectButton.hidden = true;
     activeProvider = null;
+    renderDisconnectedDashboard();
   }
 
   function isMobileDevice() {
@@ -424,6 +622,8 @@
     }
     showDisconnected("Wallet diputus dari tampilan website.");
   });
+
+  renderDisconnectedDashboard();
 
   const provider = getProvider();
   if (provider && provider.isConnected && provider.publicKey) {
