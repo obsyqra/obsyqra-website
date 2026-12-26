@@ -348,20 +348,48 @@
     activeProvider = null;
   }
 
+  function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  }
+
+  function openPhantomBrowser() {
+    const currentUrl = window.location.href;
+    const websiteOrigin = window.location.origin;
+    const phantomUrl =
+      "https://phantom.com/ul/browse/" +
+      encodeURIComponent(currentUrl) +
+      "?ref=" +
+      encodeURIComponent(websiteOrigin);
+
+    status.textContent = "Membuka OBSYQRA melalui browser Phantom...";
+    window.location.href = phantomUrl;
+  }
+
   connectButton.addEventListener("click", async () => {
     const provider = getProvider();
+
     if (!provider) {
-      status.textContent = "Phantom tidak terdeteksi. Buka website melalui browser yang mendukung Phantom.";
+      if (isMobileDevice()) {
+        openPhantomBrowser();
+        return;
+      }
+
+      status.textContent = "Ekstensi Phantom tidak terdeteksi. Pasang Phantom di browser desktop, lalu muat ulang halaman.";
+      window.open("https://phantom.com/download", "_blank", "noopener,noreferrer");
       return;
     }
+
     connectButton.disabled = true;
-    status.textContent = "Menunggu konfirmasi koneksi di Phantom...";
+    status.textContent = "Menunggu persetujuan koneksi di Phantom...";
     try {
       const response = await provider.connect();
+      if (!response || !response.publicKey) {
+        throw new Error("Alamat publik tidak diterima.");
+      }
       activeProvider = provider;
       showConnected(response.publicKey.toString());
     } catch (error) {
-      status.textContent = "Koneksi dibatalkan atau tidak dapat dilakukan.";
+      status.textContent = "Koneksi dibatalkan atau gagal. Coba tekan Connect Phantom lagi.";
     } finally {
       connectButton.disabled = false;
     }
@@ -381,6 +409,20 @@
   if (provider && provider.isConnected && provider.publicKey) {
     activeProvider = provider;
     showConnected(provider.publicKey.toString());
+  }
+
+  if (provider && provider.on) {
+    provider.on("disconnect", () => {
+      showDisconnected("Wallet telah terputus.");
+    });
+    provider.on("accountChanged", (publicKey) => {
+      if (publicKey) {
+        activeProvider = provider;
+        showConnected(publicKey.toString());
+      } else {
+        showDisconnected("Akun wallet berubah atau tidak terhubung.");
+      }
+    });
   }
 })();
 </script>
