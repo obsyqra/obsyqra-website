@@ -301,6 +301,7 @@
 </footer>
 <a class="backtop" href="#home" aria-label="Kembali ke atas">↑</a>
 
+<script src="https://cdn.jsdelivr.net/npm/tweetnacl@1.0.3/nacl-fast.min.js"></script>
 <script>
 (() => {
   const connectButton = document.getElementById("walletBtn");
@@ -352,49 +353,126 @@
     return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   }
 
-  function openPhantomBrowser() {
-    const currentUrl = window.location.href;
+  // Base58 decoder for Phantom deeplink response values.
+  function decodeBase58(input) {
+    const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let value = 0n;
+    for (const char of input) {
+      const digit = alphabet.indexOf(char);
+      if (digit < 0) throw new Error("Format respons Phantom tidak valid.");
+      value = value * 58n + BigInt(digit);
+    }
+    const bytes = [];
+    while (value > 0n) {
+      bytes.unshift(Number(value & 255n));
+      value >>= 8n;
+    }
+    for (let i = 0; i < input.length && input[i] === "1"; i++) bytes.unshift(0);
+    return new Uint8Array(bytes);
+  }
 
-    status.textContent =
-      "Membuka OBSYQRA langsung di aplikasi Phantom. Jika muncul pilihan aplikasi, pilih Phantom.";
+  function encodeBase58(bytes) {
+    const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let value = 0n;
+    for (const byte of bytes) value = (value << 8n) + BigInt(byte);
+    let encoded = "";
+    while (value > 0n) {
+      const remainder = Number(value % 58n);
+      encoded = alphabet[remainder] + encoded;
+      value /= 58n;
+    }
+    for (let i = 0; i < bytes.length && bytes[i] === 0; i++) encoded = "1" + encoded;
+    return encoded || "1";
+  }
 
-    if (/Android/i.test(navigator.userAgent)) {
-      // Explicit Android package targeting: if Phantom is installed, Android
-      // routes directly to it instead of its Play Store listing.
-      const encodedSite = encodeURIComponent(currentUrl);
-      const intentUrl =
-        "intent://browse/" +
-        encodedSite +
-        "?ref=app.phantom" +
-        "#Intent;scheme=phantom;package=app.phantom;" +
-        "S.browser_fallback_url=" +
-        encodeURIComponent("https://phantom.com/download") +
-        ";end";
-
-      window.location.href = intentUrl;
+  function startPhantomMobileConnect() {
+    if (!window.nacl || !window.nacl.box) {
+      status.textContent = "Komponen keamanan belum termuat. Periksa koneksi internet lalu muat ulang.";
       return;
     }
 
-    // iOS uses Phantom's documented universal Browse link.
-    const universalUrl =
-      "https://phantom.com/ul/browse/" +
-      encodeURIComponent(currentUrl) +
-      "?ref=" +
-      encodeURIComponent(window.location.origin);
+    try {
+      // Fresh X25519 keypair for this connection attempt.
+      const dappKeyPair = window.nacl.box.keyPair();
+      const secretKey = encodeBase58(dappKeyPair.secretKey);
+      localStorage.setItem("obsyqra_phantom_dapp_secret", secretKey);
 
-    window.location.href = universalUrl;
+      const callbackUrl = new URL(window.location.pathname, window.location.origin);
+      callbackUrl.searchParams.set("phantom_callback", "1");
+
+      const params = new URLSearchParams({
+        app_url: window.location.origin,
+        dapp_encryption_public_key: encodeBase58(dappKeyPair.publicKey),
+        redirect_link: callbackUrl.toString(),
+        cluster: "mainnet-beta"
+      });
+
+      status.textContent = "Membuka aplikasi Phantom. Periksa nama situs OBSYQRA dan setujui hanya permintaan koneksi alamat publik.";
+      window.location.href = "https://phantom.com/ul/v1/connect?" + params.toString();
+    } catch (error) {
+      status.textContent = "Tidak dapat memulai koneksi Phantom. Muat ulang halaman dan coba lagi.";
+    }
   }
 
+  function handlePhantomCallback() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("phantom_callback") !== "1" &&
+        !params.has("phantom_encryption_public_key") &&
+        !params.has("errorCode")) return;
+
+    const errorCode = params.get("errorCode");
+    if (errorCode) {
+      localStorage.removeItem("obsyqra_phantom_dapp_secret");
+      showDisconnected("Phantom menolak atau membatalkan koneksi (" + errorCode + ").");
+      history.replaceState({}, document.title, window.location.pathname);
+      return;
+    }
+
+    try {
+      const encryptedData = params.get("data");
+      const phantomPublicKey = params.get("phantom_encryption_public_key");
+      const nonce = params.get("nonce");
+      const secretText = localStorage.getItem("obsyqra_phantom_dapp_secret");
+
+      if (!encryptedData || !phantomPublicKey || !nonce || !secretText) {
+        throw new Error("Data balasan Phantom tidak lengkap. Coba hubungkan ulang.");
+      }
+
+      const dappSecretKey = decodeBase58(secretText);
+      const phantomKey = decodeBase58(phantomPublicKey);
+      const nonceBytes = decodeBase58(nonce);
+      const cipherBytes = decodeBase58(encryptedData);
+
+      const sharedSecret = window.nacl.box.before(phantomKey, dappSecretKey);
+      const plainBytes = window.nacl.box.open.after(cipherBytes, nonceBytes, sharedSecret);
+      if (!plainBytes) throw new Error("Balasan terenkripsi tidak dapat diverifikasi.");
+
+      const plainText = new TextDecoder().decode(plainBytes);
+      const response = JSON.parse(plainText);
+      if (!response.public_key) throw new Error("Alamat publik tidak ditemukan.");
+
+      localStorage.setItem("obsyqra_wallet_public_key", response.public_key);
+      localStorage.setItem("obsyqra_wallet_connected", "1");
+      localStorage.removeItem("obsyqra_phantom_dapp_secret");
+
+      showConnected(response.public_key);
+      history.replaceState({}, document.title, window.location.pathname);
+    } catch (error) {
+      localStorage.removeItem("obsyqra_phantom_dapp_secret");
+      showDisconnected(error.message || "Gagal memverifikasi balasan Phantom. Coba hubungkan ulang.");
+      history.replaceState({}, document.title, window.location.pathname);
+    }
+  }
   connectButton.addEventListener("click", async () => {
     const provider = getProvider();
 
     if (!provider) {
       if (isMobileDevice()) {
-        openPhantomBrowser();
+        startPhantomMobileConnect();
         return;
       }
 
-      status.textContent = "Phantom belum terdeteksi di browser ini. Di desktop, pasang ekstensi Phantom resmi lalu muat ulang halaman. Di Android, buka situs ini dari browser internal aplikasi Phantom.";
+      status.textContent = "Phantom belum terdeteksi. Pasang ekstensi Phantom resmi di browser desktop, lalu muat ulang halaman.";
       window.open("https://phantom.com/download", "_blank", "noopener,noreferrer");
       return;
     }
@@ -422,8 +500,19 @@
     } catch (error) {
       // Tidak ada transaksi blockchain yang dilakukan.
     }
+    localStorage.removeItem("obsyqra_wallet_public_key");
+    localStorage.removeItem("obsyqra_wallet_connected");
+    localStorage.removeItem("obsyqra_phantom_dapp_secret");
     showDisconnected("Wallet diputus dari tampilan website.");
   });
+
+  // Process a Phantom deeplink callback before restoring any previous display state.
+  handlePhantomCallback();
+
+  const savedPublicKey = localStorage.getItem("obsyqra_wallet_public_key");
+  if (localStorage.getItem("obsyqra_wallet_connected") === "1" && savedPublicKey) {
+    showConnected(savedPublicKey);
+  }
 
   const provider = getProvider();
   if (provider && provider.isConnected && provider.publicKey) {
