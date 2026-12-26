@@ -570,9 +570,15 @@
         method: "GET",
         headers: {"accept": "application/json"}
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || ("Server API error " + response.status));
-      if (!payload.success || !Array.isArray(payload.data)) throw new Error(payload.error || "Format data transaksi tidak valid.");
+      const payload = await response.json().catch(() => ({}));
+      const readableError = (value) => {
+        if (typeof value === "string") return value;
+        if (value && typeof value.message === "string") return value.message;
+        if (value && typeof value.error === "string") return value.error;
+        try { return JSON.stringify(value); } catch (_) { return "Respons server tidak dikenal."; }
+      };
+      if (!response.ok) throw new Error(readableError(payload.error || payload) || ("Server API error " + response.status));
+      if (payload.success !== true || !Array.isArray(payload.data)) throw new Error(readableError(payload.error || payload) || "Format data transaksi tidak valid.");
       if (currentWalletAddress !== address) return;
 
       const rows = payload.data;
@@ -660,18 +666,21 @@
   }
 
   function showConnected(address) {
-    addressBox.textContent = address;
-    currentWalletAddress = address;
+    if (!address) return;
+    const normalizedAddress = String(address);
+    activeProvider = getProvider() || activeProvider;
+    addressBox.textContent = normalizedAddress;
+    currentWalletAddress = normalizedAddress;
     copyAddressButton.hidden = false;
     status.textContent = "Wallet terhubung. Website hanya membaca alamat publik.";
     connectButton.textContent = "Connected";
     disconnectButton.hidden = false;
-    loadWalletDashboard(address);
+    loadWalletDashboard(normalizedAddress);
   }
 
   function showDisconnected(message) {
     addressBox.textContent = "";
-    status.textContent = message || "Wallet belum terhubung.";
+    status.textContent = message || "Wallet belum terhubung. Tekan Connect Phantom untuk menghubungkan.";
     connectButton.textContent = "Connect Phantom";
     disconnectButton.hidden = true;
     activeProvider = null;
@@ -684,47 +693,31 @@
 
   function openPhantomBrowser() {
     const currentUrl = window.location.href;
-
-    status.textContent =
-      "Membuka OBSYQRA langsung di aplikasi Phantom. Jika muncul pilihan aplikasi, pilih Phantom.";
+    status.textContent = "Membuka OBSYQRA di browser internal Phantom. Setelah terbuka, tekan Connect Phantom.";
 
     if (/Android/i.test(navigator.userAgent)) {
-      // Explicit Android package targeting: if Phantom is installed, Android
-      // routes directly to it instead of its Play Store listing.
-      const encodedSite = encodeURIComponent(currentUrl);
       const intentUrl =
-        "intent://browse/" +
-        encodedSite +
-        "?ref=app.phantom" +
-        "#Intent;scheme=phantom;package=app.phantom;" +
-        "S.browser_fallback_url=" +
-        encodeURIComponent("https://phantom.com/download") +
+        "intent://browse/" + encodeURIComponent(currentUrl) +
+        "?ref=app.phantom#Intent;scheme=phantom;package=app.phantom;" +
+        "S.browser_fallback_url=" + encodeURIComponent("https://phantom.com/download") +
         ";end";
-
       window.location.href = intentUrl;
       return;
     }
 
-    // iOS uses Phantom's documented universal Browse link.
-    const universalUrl =
-      "https://phantom.com/ul/browse/" +
-      encodeURIComponent(currentUrl) +
-      "?ref=" +
-      encodeURIComponent(window.location.origin);
-
-    window.location.href = universalUrl;
+    window.location.href =
+      "https://phantom.com/ul/browse/" + encodeURIComponent(currentUrl) +
+      "?ref=" + encodeURIComponent(window.location.origin);
   }
 
   connectButton.addEventListener("click", async () => {
     const provider = getProvider();
-
     if (!provider) {
       if (isMobileDevice()) {
         openPhantomBrowser();
         return;
       }
-
-      status.textContent = "Phantom belum terdeteksi di browser ini. Di desktop, pasang ekstensi Phantom resmi lalu muat ulang halaman. Di Android, buka situs ini dari browser internal aplikasi Phantom.";
+      status.textContent = "Phantom belum terdeteksi. Gunakan ekstensi Phantom di desktop atau browser internal Phantom di Android.";
       window.open("https://phantom.com/download", "_blank", "noopener,noreferrer");
       return;
     }
@@ -733,13 +726,12 @@
     status.textContent = "Menunggu persetujuan koneksi di Phantom...";
     try {
       const response = await provider.connect();
-      if (!response || !response.publicKey) {
-        throw new Error("Alamat publik tidak diterima.");
-      }
+      const key = (response && response.publicKey) || provider.publicKey;
+      if (!key) throw new Error("Alamat publik tidak diterima.");
       activeProvider = provider;
-      showConnected(response.publicKey.toString());
+      showConnected(key.toString ? key.toString() : String(key));
     } catch (error) {
-      status.textContent = "Koneksi dibatalkan atau gagal. Coba tekan Connect Phantom lagi.";
+      status.textContent = "Koneksi belum berhasil. Pastikan situs dibuka di browser internal Phantom, lalu coba lagi.";
     } finally {
       connectButton.disabled = false;
     }
@@ -748,33 +740,43 @@
   disconnectButton.addEventListener("click", async () => {
     try {
       const provider = activeProvider || getProvider();
-      if (provider && provider.disconnect) await provider.disconnect();
-    } catch (error) {
-      // Tidak ada transaksi blockchain yang dilakukan.
-    }
-    showDisconnected("Wallet diputus dari tampilan website.");
+      if (provider && typeof provider.disconnect === "function") await provider.disconnect();
+    } catch (error) {}
+    showDisconnected("Wallet diputus dari website.");
   });
 
   renderDisconnectedDashboard();
 
   const provider = getProvider();
-  if (provider && provider.isConnected && provider.publicKey) {
-    activeProvider = provider;
-    showConnected(provider.publicKey.toString());
-  }
-
-  if (provider && provider.on) {
+  if (provider && typeof provider.on === "function") {
+    provider.on("connect", (publicKey) => {
+      const key = publicKey || provider.publicKey;
+      if (key) showConnected(key.toString ? key.toString() : String(key));
+    });
     provider.on("disconnect", () => {
-      showDisconnected("Wallet telah terputus.");
+      showDisconnected("Wallet terputus. Tekan Connect Phantom untuk menyambungkan kembali.");
     });
     provider.on("accountChanged", (publicKey) => {
-      if (publicKey) {
-        activeProvider = provider;
-        showConnected(publicKey.toString());
-      } else {
-        showDisconnected("Akun wallet berubah atau tidak terhubung.");
-      }
+      if (publicKey) showConnected(publicKey.toString ? publicKey.toString() : String(publicKey));
+      else showDisconnected("Akun wallet berubah. Hubungkan kembali Phantom.");
     });
+  }
+
+  // Phantom-supported silent reconnect for sites the user has already trusted.
+  if (provider) {
+    if (provider.isConnected && provider.publicKey) {
+      activeProvider = provider;
+      showConnected(provider.publicKey.toString());
+    } else if (typeof provider.connect === "function") {
+      provider.connect({ onlyIfTrusted: true })
+        .then((response) => {
+          const key = (response && response.publicKey) || provider.publicKey;
+          if (key) showConnected(key.toString ? key.toString() : String(key));
+        })
+        .catch(() => {
+          status.textContent = "Wallet belum terhubung. Tekan Connect Phantom untuk menghubungkan.";
+        });
+    }
   }
 })();
 </script>
