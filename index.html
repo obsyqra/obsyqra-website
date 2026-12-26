@@ -392,24 +392,54 @@
   let currentWalletAddress = null;
   let refreshInProgress = false;
 
-  const SOLANA_RPC = "https://api.mainnet-beta.solana.com";
+  // Fallback RPC endpoints for read-only Mainnet data.
+  // Public RPCs are shared and rate-limited; a dedicated provider is recommended for production.
+  const SOLANA_RPCS = [
+    "https://api.mainnet.solana.com",
+    "https://solana-rpc.publicnode.com",
+    "https://api.mainnet-beta.solana.com"
+  ];
   const SOLSCAN_ACCOUNT = "https://solscan.io/account/";
 
   async function rpcCall(method, params) {
-    const response = await fetch(SOLANA_RPC, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: "obsyqra-dashboard",
-        method,
-        params
-      })
-    });
-    if (!response.ok) throw new Error("RPC Solana tidak merespons.");
-    const payload = await response.json();
-    if (payload.error) throw new Error(payload.error.message || "Permintaan RPC gagal.");
-    return payload.result;
+    const errors = [];
+
+    for (const endpoint of SOLANA_RPCS) {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: "obsyqra-dashboard",
+            method,
+            params
+          })
+        });
+
+        if (!response.ok) {
+          errors.push(endpoint + " HTTP " + response.status);
+          continue;
+        }
+
+        const payload = await response.json();
+        if (payload.error) {
+          errors.push(endpoint + " " + (payload.error.message || "RPC error"));
+          continue;
+        }
+
+        if (!Object.prototype.hasOwnProperty.call(payload, "result")) {
+          errors.push(endpoint + " response tidak valid");
+          continue;
+        }
+
+        return payload.result;
+      } catch (error) {
+        errors.push(endpoint + " " + (error && error.message ? error.message : "network error"));
+      }
+    }
+
+    throw new Error("Semua RPC Solana gagal: " + errors.join(" | "));
   }
 
   function shortenAddress(address) {
@@ -452,7 +482,7 @@
       balanceUpdated.textContent = "Diperbarui " + new Date().toLocaleTimeString("id-ID");
     } catch (error) {
       solBalance.textContent = "Tidak tersedia";
-      balanceUpdated.textContent = "Gagal membaca saldo. Coba Refresh.";
+      balanceUpdated.textContent = "RPC gagal: " + (error.message || "Tidak ada respons") + ". Coba Refresh beberapa saat lagi.";
     }
 
     try {
@@ -495,7 +525,7 @@
         });
       }
     } catch (error) {
-      activityStatus.textContent = "Riwayat transaksi tidak dapat dimuat saat ini. Coba Refresh.";
+      activityStatus.textContent = "Riwayat gagal dimuat: " + (error.message || "RPC tidak merespons") + ". Coba Refresh.";
     } finally {
       refreshInProgress = false;
       refreshWalletButton.disabled = false;
