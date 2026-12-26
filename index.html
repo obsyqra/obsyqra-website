@@ -267,7 +267,7 @@
     <div class="card wallet-box">
       <div class="wallet-info">
         <h2 id="walletTitle" style="font-size:22px;margin:0">Wallet Connection</h2>
-        <p>Opsional. Hubungkan Phantom untuk menampilkan alamat publik Solana saja.</p>
+        <p>Website dapat dibuka dari Chrome, Samsung Internet, dan browser lain. Untuk menghubungkan wallet di Android, buka situs ini melalui browser internal Phantom. Di desktop, gunakan ekstensi Phantom.</p>
         <div id="walletAddress" aria-live="polite"></div>
         <div id="walletStatus" class="status" aria-live="polite">Wallet belum terhubung.</div>
       </div>
@@ -361,7 +361,7 @@
       "?ref=" +
       encodeURIComponent(websiteOrigin);
 
-    status.textContent = "Membuka OBSYQRA melalui browser Phantom...";
+    status.textContent = "Untuk menghubungkan wallet di Android, buka OBSYQRA melalui browser internal Phantom. Jika halaman Phantom menampilkan tombol Open in Phantom, tekan tombol itu. Setelah OBSYQRA terbuka di Phantom, tekan Connect Phantom lagi.";
     window.location.href = phantomUrl;
   }
 
@@ -374,7 +374,7 @@
         return;
       }
 
-      status.textContent = "Ekstensi Phantom tidak terdeteksi. Pasang Phantom di browser desktop, lalu muat ulang halaman.";
+      status.textContent = "Phantom belum terdeteksi di browser ini. Di desktop, pasang ekstensi Phantom resmi lalu muat ulang halaman. Di Android, buka situs ini dari browser internal aplikasi Phantom.";
       window.open("https://phantom.com/download", "_blank", "noopener,noreferrer");
       return;
     }
