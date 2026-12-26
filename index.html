@@ -354,15 +354,35 @@
 
   function openPhantomBrowser() {
     const currentUrl = window.location.href;
-    const websiteOrigin = window.location.origin;
-    const phantomUrl =
+
+    status.textContent =
+      "Membuka OBSYQRA langsung di aplikasi Phantom. Jika muncul pilihan aplikasi, pilih Phantom.";
+
+    if (/Android/i.test(navigator.userAgent)) {
+      // Explicit Android package targeting: if Phantom is installed, Android
+      // routes directly to it instead of its Play Store listing.
+      const encodedSite = encodeURIComponent(currentUrl);
+      const intentUrl =
+        "intent://browse/" +
+        encodedSite +
+        "?ref=app.phantom" +
+        "#Intent;scheme=phantom;package=app.phantom;" +
+        "S.browser_fallback_url=" +
+        encodeURIComponent("https://phantom.com/download") +
+        ";end";
+
+      window.location.href = intentUrl;
+      return;
+    }
+
+    // iOS uses Phantom's documented universal Browse link.
+    const universalUrl =
       "https://phantom.com/ul/browse/" +
       encodeURIComponent(currentUrl) +
       "?ref=" +
-      encodeURIComponent(websiteOrigin);
+      encodeURIComponent(window.location.origin);
 
-    status.textContent = "Untuk menghubungkan wallet di Android, buka OBSYQRA melalui browser internal Phantom. Jika halaman Phantom menampilkan tombol Open in Phantom, tekan tombol itu. Setelah OBSYQRA terbuka di Phantom, tekan Connect Phantom lagi.";
-    window.location.href = phantomUrl;
+    window.location.href = universalUrl;
   }
 
   connectButton.addEventListener("click", async () => {
