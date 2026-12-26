@@ -130,6 +130,7 @@
     .tx-title{font-weight:800;font-size:14px}
     .tx-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
     .tx-link{color:var(--cyan);font-size:12px;font-weight:800;text-decoration:none;white-space:nowrap}
+    .load-more-btn{margin-top:14px;padding:10px 16px;font-size:13px}
     .explorer-row{margin-top:14px}
     .explorer-row a{color:var(--cyan);font-weight:800;text-decoration:none}
     .dash-disclaimer{font-size:12px;color:var(--soft);margin-top:12px}
@@ -353,6 +354,7 @@
       </div>
       <div id="activityStatus" class="dash-muted">Hubungkan wallet untuk memuat aktivitas publik.</div>
       <div id="transactionList" class="transaction-list"></div>
+      <button class="btn btn-outline load-more-btn" id="loadMoreTransactions" type="button" hidden>Muat transaksi sebelumnya</button>
       <div class="explorer-row"><a id="explorerLink" href="https://solscan.io" target="_blank" rel="noopener noreferrer" hidden>Buka wallet di Solscan ↗</a></div>
     </div>
     <p class="dash-disclaimer">Informasi saldo dan transaksi bersifat publik dan dapat mengalami keterlambatan. Dashboard ini hanya membaca data; tidak melakukan swap, transfer, atau transaksi.</p>
@@ -403,6 +405,8 @@
   const copyAddressButton = document.getElementById("copyWalletAddress");
   const solUsdValue = document.getElementById("solUsdValue");
   const solPriceUpdated = document.getElementById("solPriceUpdated");
+  const loadMoreButton = document.getElementById("loadMoreTransactions");
+  let transactionCursor = null;
   let currentSolBalance = null;
   let currentSolPrice = null;
   let currentWalletAddress = null;
@@ -524,10 +528,12 @@
     dashboardWalletHint.textContent = "Belum ada wallet aktif.";
     activityStatus.textContent = "Hubungkan wallet untuk memuat aktivitas publik.";
     transactionList.replaceChildren();
+    transactionCursor = null;
+    loadMoreButton.hidden = true;
     explorerLink.hidden = true;
   }
 
-  async function loadWalletDashboard(address) {
+  async function loadWalletDashboard(address, appendTransactions = false) {
     if (!address || refreshInProgress) return;
     refreshInProgress = true;
     currentWalletAddress = address;
@@ -535,8 +541,15 @@
     dashboardWalletHint.textContent = shortenAddress(address);
     explorerLink.href = SOLSCAN_ACCOUNT + encodeURIComponent(address);
     explorerLink.hidden = false;
-    activityStatus.textContent = "Memuat transaksi terbaru dari Solana...";
+    activityStatus.textContent = appendTransactions ? "Memuat transaksi sebelumnya..." : "Memuat riwayat transaksi terindeks...";
     refreshWalletButton.disabled = true;
+    loadMoreButton.disabled = true;
+
+    if (!appendTransactions) {
+      transactionCursor = null;
+      transactionList.replaceChildren();
+      loadMoreButton.hidden = true;
+    }
 
     try {
       const balanceResult = await rpcCall("getBalance", [address, {commitment: "confirmed"}]);
@@ -547,58 +560,74 @@
       updateUsdEstimate();
     } catch (error) {
       solBalance.textContent = "Tidak tersedia";
-      balanceUpdated.textContent = "RPC gagal: " + (error.message || "Tidak ada respons") + ". Coba Refresh beberapa saat lagi.";
+      balanceUpdated.textContent = "RPC saldo gagal: " + (error.message || "Tidak ada respons");
     }
 
     try {
-      const signatures = await rpcCall("getSignaturesForAddress", [address, {limit: 5, commitment: "confirmed"}]);
+      const query = new URLSearchParams({address, limit: "10"});
+      if (appendTransactions && transactionCursor) query.set("before", transactionCursor);
+      const response = await fetch("/api/transactions?" + query.toString(), {
+        method: "GET",
+        headers: {"accept": "application/json"}
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || ("Server API error " + response.status));
+      if (!payload.success || !Array.isArray(payload.data)) throw new Error(payload.error || "Format data transaksi tidak valid.");
       if (currentWalletAddress !== address) return;
-      transactionList.replaceChildren();
 
-      if (!signatures || signatures.length === 0) {
+      const rows = payload.data;
+      if (!appendTransactions) transactionList.replaceChildren();
+
+      if (!rows.length && !appendTransactions) {
         activityStatus.textContent = "Belum ada transaksi yang ditemukan untuk wallet ini.";
+      } else if (!rows.length) {
+        activityStatus.textContent = "Tidak ada transaksi lebih lama.";
       } else {
-        activityStatus.textContent = "Menampilkan hingga 5 transaksi terbaru.";
-        signatures.forEach((tx) => {
+        activityStatus.textContent = "Menampilkan riwayat transaksi terindeks Solscan.";
+        rows.forEach((tx) => {
           const row = document.createElement("div");
           row.className = "tx-row";
-
           const main = document.createElement("div");
           main.className = "tx-main";
-
           const title = document.createElement("div");
           title.className = "tx-title";
-          title.textContent = tx.err ? "Transaksi gagal" : "Transaksi berhasil";
-          const statusLabel = document.createElement("div");
-          statusLabel.className = "tx-status " + (tx.err ? "fail" : "ok");
-          statusLabel.textContent = tx.err ? "FAILED" : "CONFIRMED";
-
+          const success = String(tx.status || "").toLowerCase() === "success";
+          title.textContent = success ? "Transaksi berhasil" : "Transaksi gagal";
+          const badge = document.createElement("div");
+          badge.className = "tx-status " + (success ? "ok" : "fail");
+          badge.textContent = success ? "SUCCESS" : "FAILED";
           const meta = document.createElement("div");
           meta.className = "tx-meta";
-          const dateText = tx.blockTime
-            ? new Date(tx.blockTime * 1000).toLocaleString("id-ID")
-            : "Waktu tidak tersedia";
-          meta.textContent = dateText + " · " + shortenAddress(tx.signature);
-
+          const timestamp = Number(tx.block_time || 0);
+          const date = timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID") : (tx.time || "Waktu tidak tersedia");
+          const instructions = Array.isArray(tx.parsed_instructions) ? tx.parsed_instructions : [];
+          const type = instructions.length ? instructions.slice(0, 2).map(x => x.type || x.program || "Aktivitas").join(", ") : "Aktivitas Solana";
+          meta.textContent = date + " · " + type;
           const link = document.createElement("a");
           link.className = "tx-link";
-          link.href = "https://solscan.io/tx/" + encodeURIComponent(tx.signature);
+          link.href = "https://solscan.io/tx/" + encodeURIComponent(tx.tx_hash || "");
           link.target = "_blank";
           link.rel = "noopener noreferrer";
           link.textContent = "Lihat ↗";
-
-          main.append(title, statusLabel, meta);
+          main.append(title, badge, meta);
           row.append(main, link);
           transactionList.append(row);
         });
       }
+      transactionCursor = payload.nextBefore || null;
+      loadMoreButton.hidden = !transactionCursor || rows.length === 0;
     } catch (error) {
-      activityStatus.textContent = "Riwayat gagal dimuat: " + (error.message || "RPC tidak merespons") + ". Coba Refresh.";
+      activityStatus.textContent = "Riwayat transaksi gagal dimuat: " + (error.message || "Server tidak merespons") + ". Periksa konfigurasi API di Vercel.";
     } finally {
       refreshInProgress = false;
       refreshWalletButton.disabled = false;
+      loadMoreButton.disabled = false;
     }
   }
+
+  loadMoreButton.addEventListener("click", () => {
+    if (currentWalletAddress && transactionCursor) loadWalletDashboard(currentWalletAddress, true);
+  });
 
   refreshWalletButton.addEventListener("click", () => {
     loadSolPrice();
