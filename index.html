@@ -112,6 +112,13 @@
     #solBalance{font-size:clamp(32px,5vw,48px);font-weight:900;letter-spacing:-1.5px;line-height:1.2;overflow-wrap:anywhere}
     .sol-unit{font-size:16px;font-weight:800;color:var(--muted)}
     .dash-muted{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+    .dash-usd{font-size:16px;font-weight:800;color:#d8e7ff;margin:4px 0 7px}
+    .network-indicator{display:flex;align-items:center;gap:7px;margin-top:12px;color:var(--muted);font-size:12px}
+    .network-dot{width:8px;height:8px;border-radius:50%;background:#45e8a8;box-shadow:0 0 10px rgba(69,232,168,.55)}
+    .copy-address-btn{margin:10px 0 8px;padding:8px 14px;font-size:12px}
+    .tx-status{display:inline-block;margin-top:4px;font-size:11px;font-weight:800;letter-spacing:.3px}
+    .tx-status.ok{color:#45e8a8}.tx-status.fail{color:#ff7d9b}
+
     .stat-value{font-size:23px;font-weight:850;margin:12px 0 2px}
     .activity-card{margin-top:18px}
     .activity-head{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
@@ -302,6 +309,7 @@
         <h2 id="walletTitle" style="font-size:22px;margin:0">Wallet Connection</h2>
         <p>Website dapat dibuka dari Chrome, Samsung Internet, dan browser lain. Untuk menghubungkan wallet di Android, buka situs ini melalui browser internal Phantom. Di desktop, gunakan ekstensi Phantom.</p>
         <div id="walletAddress" aria-live="polite"></div>
+        <button class="btn btn-outline copy-address-btn" id="copyWalletAddress" type="button" hidden>Salin alamat wallet</button>
         <div id="walletStatus" class="status" aria-live="polite">Wallet belum terhubung.</div>
       </div>
       <button class="btn btn-outline" id="disconnectBtn" type="button" hidden>Disconnect</button>
@@ -319,12 +327,15 @@
       <article class="card balance-card">
         <div class="dash-label">SOL BALANCE</div>
         <div class="balance-line"><span id="solBalance">—</span><span class="sol-unit">SOL</span></div>
+        <div class="dash-usd" id="solUsdValue">Estimasi nilai: — USD</div>
         <div class="dash-muted" id="balanceUpdated">Hubungkan wallet untuk melihat saldo.</div>
+        <div class="dash-muted" id="solPriceUpdated">Harga SOL: menunggu data.</div>
       </article>
       <article class="card dash-stat">
         <div class="dash-label">NETWORK</div>
         <div class="stat-value">Solana</div>
         <div class="dash-muted">Mainnet Beta</div>
+        <div class="network-indicator"><span class="network-dot"></span> Read-only RPC</div>
       </article>
       <article class="card dash-stat">
         <div class="dash-label">WALLET STATUS</div>
@@ -389,6 +400,11 @@
   const transactionList = document.getElementById("transactionList");
   const refreshWalletButton = document.getElementById("refreshWallet");
   const explorerLink = document.getElementById("explorerLink");
+  const copyAddressButton = document.getElementById("copyWalletAddress");
+  const solUsdValue = document.getElementById("solUsdValue");
+  const solPriceUpdated = document.getElementById("solPriceUpdated");
+  let currentSolBalance = null;
+  let currentSolPrice = null;
   let currentWalletAddress = null;
   let refreshInProgress = false;
 
@@ -453,10 +469,57 @@
     });
   }
 
+  async function loadSolPrice() {
+    try {
+      const response = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", {
+        headers: {"accept": "application/json"}
+      });
+      if (!response.ok) throw new Error("Harga tidak tersedia");
+      const data = await response.json();
+      const price = Number(data && data.solana && data.solana.usd);
+      if (!Number.isFinite(price) || price <= 0) throw new Error("Harga tidak valid");
+      currentSolPrice = price;
+      solPriceUpdated.textContent = "Harga SOL referensi: $" + price.toLocaleString("en-US", {maximumFractionDigits: 2});
+      updateUsdEstimate();
+    } catch (error) {
+      currentSolPrice = null;
+      solPriceUpdated.textContent = "Harga SOL belum tersedia (layanan harga tidak merespons).";
+      solUsdValue.textContent = "Estimasi nilai: tidak tersedia";
+    }
+  }
+
+  function updateUsdEstimate() {
+    if (currentSolBalance === null || currentSolPrice === null) {
+      solUsdValue.textContent = "Estimasi nilai: — USD";
+      return;
+    }
+    const value = currentSolBalance * currentSolPrice;
+    solUsdValue.textContent = "Estimasi nilai: $" + value.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 4
+    }) + " USD";
+  }
+
+  copyAddressButton.addEventListener("click", async () => {
+    if (!currentWalletAddress) return;
+    try {
+      await navigator.clipboard.writeText(currentWalletAddress);
+      copyAddressButton.textContent = "Alamat tersalin ✓";
+    } catch (error) {
+      copyAddressButton.textContent = "Salin otomatis gagal — pilih alamat di atas";
+    }
+    window.setTimeout(() => {
+      copyAddressButton.textContent = "Salin alamat wallet";
+    }, 2200);
+  });
+
   function renderDisconnectedDashboard() {
     currentWalletAddress = null;
+    currentSolBalance = null;
     solBalance.textContent = "—";
+    solUsdValue.textContent = "Estimasi nilai: — USD";
     balanceUpdated.textContent = "Hubungkan wallet untuk melihat saldo.";
+    copyAddressButton.hidden = true;
     dashboardWalletStatus.textContent = "Not connected";
     dashboardWalletHint.textContent = "Belum ada wallet aktif.";
     activityStatus.textContent = "Hubungkan wallet untuk memuat aktivitas publik.";
@@ -478,8 +541,10 @@
     try {
       const balanceResult = await rpcCall("getBalance", [address, {commitment: "confirmed"}]);
       if (currentWalletAddress !== address) return;
+      currentSolBalance = Number(balanceResult.value) / 1_000_000_000;
       solBalance.textContent = formatSol(balanceResult.value);
-      balanceUpdated.textContent = "Diperbarui " + new Date().toLocaleTimeString("id-ID");
+      balanceUpdated.textContent = "Saldo diperbarui " + new Date().toLocaleTimeString("id-ID");
+      updateUsdEstimate();
     } catch (error) {
       solBalance.textContent = "Tidak tersedia";
       balanceUpdated.textContent = "RPC gagal: " + (error.message || "Tidak ada respons") + ". Coba Refresh beberapa saat lagi.";
@@ -503,7 +568,10 @@
 
           const title = document.createElement("div");
           title.className = "tx-title";
-          title.textContent = tx.err ? "Transaksi gagal" : "Transaksi tercatat";
+          title.textContent = tx.err ? "Transaksi gagal" : "Transaksi berhasil";
+          const statusLabel = document.createElement("div");
+          statusLabel.className = "tx-status " + (tx.err ? "fail" : "ok");
+          statusLabel.textContent = tx.err ? "FAILED" : "CONFIRMED";
 
           const meta = document.createElement("div");
           meta.className = "tx-meta";
@@ -519,7 +587,7 @@
           link.rel = "noopener noreferrer";
           link.textContent = "Lihat ↗";
 
-          main.append(title, meta);
+          main.append(title, statusLabel, meta);
           row.append(main, link);
           transactionList.append(row);
         });
@@ -533,9 +601,12 @@
   }
 
   refreshWalletButton.addEventListener("click", () => {
+    loadSolPrice();
     if (currentWalletAddress) loadWalletDashboard(currentWalletAddress);
     else activityStatus.textContent = "Hubungkan Phantom terlebih dahulu.";
   });
+
+  loadSolPrice();
 
   menuButton.addEventListener("click", () => {
     const opened = navigation.classList.toggle("open");
@@ -561,6 +632,8 @@
 
   function showConnected(address) {
     addressBox.textContent = address;
+    currentWalletAddress = address;
+    copyAddressButton.hidden = false;
     status.textContent = "Wallet terhubung. Website hanya membaca alamat publik.";
     connectButton.textContent = "Connected";
     disconnectButton.hidden = false;
