@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050817">
-  <meta name="description" content="OBSYQRA Wallet Intelligence v2.8 — dashboard read-only Solana.">
-  <title>OBSYQRA Wallet Intelligence v2.8</title>
+  <meta name="description" content="OBSYQRA Wallet Intelligence v2.9 — dashboard read-only Solana.">
+  <title>OBSYQRA Wallet Intelligence v2.9</title>
   <style>
     :root{
       --bg:#050817;--panel:#0b1430;--panel2:#0d1b39;--line:#20365d;
@@ -385,7 +385,7 @@
       <div class="kicker">Wallet intelligence</div>
       <h3>Ringkasan Aktivitas</h3>
       <div class="signal-grid">
-        <div class="signal-tile"><span class="dash-muted">Transaksi gagal dimuat</span><strong id="signalFailed">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Transaksi gagal</span><strong id="signalFailed">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Transaksi dust</span><strong id="signalDust">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Lawan transaksi berulang</span><strong id="signalRepeat">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Pengirim dust berulang</span><strong id="signalDustRepeat">—</strong></div>
@@ -406,8 +406,8 @@
       </div>
       <div id="activityStatus" class="dash-muted">Hubungkan wallet untuk memuat aktivitas publik.</div>
       <div class="wi-summary" id="walletIntelligence" aria-live="polite">
-        <div class="wi-tile"><span>Transfer SOL masuk</span><strong id="wiIn">—</strong></div>
-        <div class="wi-tile"><span>Transfer SOL keluar</span><strong id="wiOut">—</strong></div>
+        <div class="wi-tile"><span>Total SOL masuk</span><strong id="wiIn">—</strong></div>
+        <div class="wi-tile"><span>Total SOL keluar</span><strong id="wiOut">—</strong></div>
         <div class="wi-tile"><span>Transaksi dimuat</span><strong id="wiCount">—</strong></div>
         <div class="wi-tile"><span>Transfer dust</span><strong id="wiDust">—</strong></div>
       </div>
@@ -421,7 +421,7 @@
           <option value="failed">Transaksi gagal</option>
         </select>
       </div>
-      <div class="dash-muted wi-scope">Ringkasan dihitung dari transaksi yang sudah dimuat di halaman ini, bukan total seluruh riwayat wallet.</div>
+      <div class="dash-muted wi-scope">Total SOL masuk/keluar mencakup transfer normal dan dust yang berhasil diparse. Ringkasan hanya menghitung transaksi yang sudah dimuat, bukan seluruh riwayat wallet.</div>
       <div id="transactionList" class="transaction-list"></div>
       <button class="btn btn-outline load-more-btn" id="loadMoreTransactions" type="button" hidden>Muat transaksi sebelumnya</button>
       <div class="explorer-row"><a id="explorerLink" href="https://solscan.io" target="_blank" rel="noopener noreferrer" hidden>Buka wallet di Solscan ↗</a></div>
@@ -765,7 +765,7 @@
 
   function renderWalletSignals() {
     const rows = loadedTransactions;
-    const failed = rows.filter(tx => String(tx.status || "").toLowerCase() !== "success").length;
+    const failed = rows.filter(tx => String(tx.status || "").toUpperCase() === "FAILED").length;
     const dustRows = rows.filter(tx => !!tx.dustFlag);
     const dust = dustRows.length;
     const counts = new Map();
@@ -928,8 +928,8 @@
 
   function updateWalletIntelligence() {
     const rows = loadedTransactions;
-    const incoming = rows.reduce((sum, tx) => sum + BigInt(String(tx.normalTransferInLamports ?? tx.solTransferInLamports ?? "0")), 0n);
-    const outgoing = rows.reduce((sum, tx) => sum + BigInt(String(tx.normalTransferOutLamports ?? tx.solTransferOutLamports ?? "0")), 0n);
+    const incoming = rows.reduce((sum, tx) => sum + BigInt(String(tx.solTransferInLamports ?? "0")), 0n);
+    const outgoing = rows.reduce((sum, tx) => sum + BigInt(String(tx.solTransferOutLamports ?? "0")), 0n);
     wiIn.textContent = formatLamportsForSummary(incoming.toString()) + " SOL";
     wiOut.textContent = formatLamportsForSummary(outgoing.toString()) + " SOL";
     wiCount.textContent = String(rows.length);
@@ -943,7 +943,7 @@
       if (filter === "sol") return !tx.dustFlag && (Number(tx.normalTransferInLamports || 0) > 0 || Number(tx.normalTransferOutLamports || 0) > 0);
       if (filter === "token") return Number(tx.tokenChangeCount || 0) > 0 || /token|SPL/i.test((tx.typeLabel || "") + " " + (tx.activityLabel || ""));
       if (filter === "dust") return !!tx.dustFlag;
-      if (filter === "failed") return String(tx.status || "").toLowerCase() !== "success";
+      if (filter === "failed") return String(tx.status || "").toUpperCase() === "FAILED";
       return true;
     });
     transactionList.replaceChildren();
@@ -963,9 +963,9 @@
       title.className = "tx-title";
       title.textContent = tx.typeLabel || (String(tx.status || "").toLowerCase() === "success" ? "Transaksi berhasil" : "Transaksi gagal");
       const badge = document.createElement("div");
-      const success = String(tx.status || "").toLowerCase() === "success";
+      const success = String(tx.status || "").toUpperCase() === "SUCCESS";
       badge.className = "tx-status " + (success ? "ok" : "fail");
-      badge.textContent = success ? "SUCCESS" : "FAILED";
+      badge.textContent = success ? "SUCCESS" : (String(tx.status || "").toUpperCase() === "FAILED" ? "FAILED" : "DETAIL TIDAK TERSEDIA");
       const meta = document.createElement("div");
       meta.className = "tx-meta";
       const timestamp = Number(tx.block_time || 0);
