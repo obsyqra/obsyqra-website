@@ -1,4 +1,4 @@
-// OBSYQRA API health check — v1.9
+// OBSYQRA API health check — v2.0
 module.exports = function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") {
@@ -7,9 +7,9 @@ module.exports = function handler(req, res) {
   }
   return res.status(200).json({
     ok: true,
-    version: "1.9",
+    version: "2.0",
     transactionSource: "solana-mainnet-rpc",
-    analyzer: "wallet-intelligence-sol-transfer-summary-token-activity-dust-filter",
+    analyzer: "multi-rpc-null-fallback-sol-transfer-token-activity-dust-filter",
     solscanApiKeyRequired: false,
     readOnly: true
   });
