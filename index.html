@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050817">
-  <meta name="description" content="OBSYQRA Wallet Intelligence v2.1 — dashboard read-only Solana.">
+  <meta name="description" content="OBSYQRA Wallet Intelligence v2.5 — dashboard read-only Solana.">
   <title>OBSYQRA Wallet Intelligence v2.1</title>
   <style>
     :root{
@@ -378,7 +378,7 @@
       </div>
       <div id="tokenPortfolioStatus" class="dash-muted">Hubungkan wallet untuk membaca token SPL.</div>
       <div id="tokenPortfolioList" class="portfolio-grid"></div>
-      <p class="portfolio-note">Data token dibaca langsung dari akun token Solana. Nama/simbol token dan harga pasar mungkin tidak tersedia tanpa metadata dan sumber harga terverifikasi. Saldo yang tampil bukan rekomendasi investasi.</p>
+      <p class="portfolio-note">Saldo dan metadata token dibaca dari Solana melalui Helius. Informasi mint/freeze authority hanya ditampilkan jika tersedia; data yang tidak dilaporkan bukan bukti otoritas sudah dicabut. Nama token bukan verifikasi keaslian dan saldo bukan rekomendasi investasi.</p>
     </div>
 
     <div class="card" style="margin-top:18px">
@@ -626,12 +626,11 @@
 
   async function loadTokenPortfolio(address) {
     if (!address) return;
-    tokenPortfolioStatus.textContent = "Membaca saldo dan metadata token melalui Helius...";
+    tokenPortfolioStatus.textContent = "Membaca saldo, metadata, dan informasi otoritas token melalui Helius...";
     tokenPortfolioList.replaceChildren();
     refreshTokensButton.disabled = true;
 
     try {
-      // Use the dedicated Helius DAS token metadata endpoint.
       const response = await fetch(
         "/api/tokens?address=" + encodeURIComponent(address),
         {
@@ -643,37 +642,32 @@
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.success !== true || !Array.isArray(payload.data)) {
-        const message = typeof payload.error === "string"
+        throw new Error(typeof payload.error === "string"
           ? payload.error
-          : "Server token API tidak memberikan data yang valid.";
-        throw new Error(message);
+          : "Server token API tidak memberikan data yang valid.");
       }
 
       if (currentWalletAddress !== address) return;
 
-      const tokens = payload.data
-        .map(token => {
-          let raw;
-          try {
-            // v2.4 API returns rawBalance; accept older amountRaw too.
-            raw = BigInt(String(token.rawBalance ?? token.amountRaw ?? "0"));
-          } catch (_) {
-            return null;
-          }
+      const tokens = payload.data.map(token => {
+        let raw;
+        try {
+          raw = BigInt(String(token.rawBalance ?? token.amountRaw ?? "0"));
+        } catch (_) {
+          return null;
+        }
 
-          const decimals = Math.max(0, Math.min(30, Number(token.decimals) || 0));
-          return {
-            mint: String(token.mint || ""),
-            name: String(token.name || "").trim(),
-            symbol: String(token.symbol || "").trim(),
-            metadataStatus: String(token.metadataStatus || "").toUpperCase(),
-            raw,
-            decimals,
-            amountFromApi: String(token.amount || ""),
-            logo: typeof token.logo === "string" ? token.logo : ""
-          };
-        })
-        .filter(token => token && token.mint && token.raw > 0n)
+        return {
+          mint: String(token.mint || ""),
+          name: String(token.name || "").trim(),
+          symbol: String(token.symbol || "").trim(),
+          metadataStatus: String(token.metadataStatus || "UNKNOWN").toUpperCase(),
+          mintAuthority: token.mintAuthority ? String(token.mintAuthority) : null,
+          freezeAuthority: token.freezeAuthority ? String(token.freezeAuthority) : null,
+          raw,
+          decimals: Math.max(0, Math.min(30, Number(token.decimals) || 0))
+        };
+      }).filter(token => token && token.mint && token.raw > 0n)
         .sort((a, b) => a.mint.localeCompare(b.mint));
 
       if (!tokens.length) {
@@ -699,25 +693,39 @@
 
         const name = document.createElement("div");
         name.className = "token-name";
-        const safeName = token.name && token.name !== "Token tidak bernama"
+        const safeName = token.name && token.name !== "Nama token tidak tersedia"
           ? token.name
           : "Nama token tidak tersedia";
         const safeSymbol = token.symbol && token.symbol !== "UNKNOWN"
           ? token.symbol
           : "";
-        name.textContent = safeSymbol
-          ? safeName + " (" + safeSymbol + ")"
-          : safeName;
+        name.textContent = safeSymbol ? safeName + " (" + safeSymbol + ")" : safeName;
 
         const value = document.createElement("div");
         value.className = "token-amount";
         value.textContent = amount;
-
         top.append(name, value);
 
         const mint = document.createElement("div");
         mint.className = "token-mint";
         mint.textContent = "Mint: " + shortMint(token.mint);
+
+        const authority = document.createElement("div");
+        authority.className = "token-mint";
+        const mintText = token.mintAuthority
+          ? "Mint authority aktif: " + token.mintAuthority
+          : "Mint authority: data tidak dilaporkan";
+        const freezeText = token.freezeAuthority
+          ? "Freeze authority aktif: " + token.freezeAuthority
+          : "Freeze authority: data tidak dilaporkan";
+        authority.textContent = mintText + " · " + freezeText;
+
+        const metadata = document.createElement("div");
+        metadata.className = "token-mint";
+        metadata.textContent =
+          token.metadataStatus === "AVAILABLE"
+            ? "Nama/simbol tersedia; bukan bukti keaslian token."
+            : "Metadata nama/simbol belum lengkap.";
 
         const link = document.createElement("a");
         link.className = "tx-link";
@@ -726,17 +734,12 @@
         link.rel = "noopener noreferrer";
         link.textContent = "Lihat token ↗";
 
-        row.append(top, mint, link);
+        row.append(top, mint, authority, metadata, link);
         tokenPortfolioList.append(row);
       });
 
-      const partial = Number(payload.metadataSummary?.partial || 0);
       tokenPortfolioStatus.textContent =
-        tokens.length + " token dengan saldo positif ditemukan melalui Helius." +
-        (partial > 0
-          ? " Metadata nama/simbol belum tersedia untuk " + partial + " token."
-          : " Metadata nama dan simbol tersedia.");
-
+        tokens.length + " token ditemukan melalui Helius. Informasi otoritas hanya ditampilkan jika tersedia.";
     } catch (error) {
       tokenPortfolioStatus.textContent =
         "Token portfolio gagal dimuat: " +
