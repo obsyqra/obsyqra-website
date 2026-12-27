@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050817">
-  <meta name="description" content="OBSYQRA — komunitas futuristik dalam ekosistem Solana. Build Beyond Boundaries.">
-  <title>OBSYQRA | Build Beyond Boundaries</title>
+  <meta name="description" content="OBSYQRA Wallet Intelligence v2.0 — dashboard read-only Solana.">
+  <title>OBSYQRA Wallet Intelligence v2.0</title>
   <style>
     :root{
       --bg:#050817;--panel:#0b1430;--panel2:#0d1b39;--line:#20365d;
@@ -760,6 +760,9 @@
   function showConnected(address) {
     if (!address) return;
     const normalizedAddress = String(address);
+    // Store only the public address to help restore the dashboard after refresh.
+    // This does not store a secret, sign a transaction, or grant wallet access.
+    try { localStorage.setItem("obsyqra_public_wallet", normalizedAddress); } catch (_) {}
     activeProvider = getProvider() || activeProvider;
     addressBox.textContent = normalizedAddress;
     currentWalletAddress = normalizedAddress;
@@ -771,6 +774,7 @@
   }
 
   function showDisconnected(message) {
+    try { localStorage.removeItem("obsyqra_public_wallet"); } catch (_) {}
     addressBox.textContent = "";
     status.textContent = message || "Wallet belum terhubung. Tekan Connect Phantom untuk menghubungkan.";
     connectButton.textContent = "Connect Phantom";
@@ -854,21 +858,36 @@
     });
   }
 
-  // Phantom-supported silent reconnect for sites the user has already trusted.
+  // Phantom silent reconnect for a site the user has already trusted.
+  // A remembered address is never treated as a live connection by itself.
+  let rememberedPublicAddress = "";
+  try { rememberedPublicAddress = localStorage.getItem("obsyqra_public_wallet") || ""; } catch (_) {}
+
   if (provider) {
     if (provider.isConnected && provider.publicKey) {
       activeProvider = provider;
       showConnected(provider.publicKey.toString());
     } else if (typeof provider.connect === "function") {
+      if (rememberedPublicAddress) {
+        status.textContent = "Mencoba memulihkan koneksi Phantom...";
+        addressBox.textContent = rememberedPublicAddress;
+      }
       provider.connect({ onlyIfTrusted: true })
         .then((response) => {
           const key = (response && response.publicKey) || provider.publicKey;
           if (key) showConnected(key.toString ? key.toString() : String(key));
+          else showDisconnected("Phantom belum mengonfirmasi koneksi. Tekan Connect Phantom.");
         })
         .catch(() => {
-          status.textContent = "Wallet belum terhubung. Tekan Connect Phantom untuk menghubungkan.";
+          status.textContent = rememberedPublicAddress
+            ? "Alamat wallet tersimpan, tetapi koneksi belum aktif. Tekan Connect Phantom untuk menyambungkan kembali."
+            : "Wallet belum terhubung. Tekan Connect Phantom untuk menghubungkan.";
+          connectButton.textContent = "Connect Phantom";
         });
     }
+  } else if (rememberedPublicAddress) {
+    status.textContent = "Alamat wallet terakhir tersimpan. Buka situs di browser Phantom lalu tekan Connect Phantom.";
+    addressBox.textContent = rememberedPublicAddress;
   }
 })();
 </script>
