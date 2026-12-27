@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050817">
-  <meta name="description" content="OBSYQRA Wallet Intelligence v2.5 — dashboard read-only Solana.">
-  <title>OBSYQRA Wallet Intelligence v2.7</title>
+  <meta name="description" content="OBSYQRA Wallet Intelligence v2.8 — dashboard read-only Solana.">
+  <title>OBSYQRA Wallet Intelligence v2.8</title>
   <style>
     :root{
       --bg:#050817;--panel:#0b1430;--panel2:#0d1b39;--line:#20365d;
@@ -389,6 +389,8 @@
         <div class="signal-tile"><span class="dash-muted">Transaksi dust</span><strong id="signalDust">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Lawan transaksi berulang</span><strong id="signalRepeat">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Pengirim dust berulang</span><strong id="signalDustRepeat">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Transaksi batch dust</span><strong id="signalBatchDust">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Penerima terbanyak dalam batch</span><strong id="signalBatchRecipients">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Aktivitas token masuk</span><strong id="signalTokenIn">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Status pemeriksaan</span><strong id="signalRiskStatus">—</strong></div>
       </div>
@@ -486,6 +488,8 @@
   const signalDust = document.getElementById("signalDust");
   const signalRepeat = document.getElementById("signalRepeat");
   const signalDustRepeat = document.getElementById("signalDustRepeat");
+  const signalBatchDust = document.getElementById("signalBatchDust");
+  const signalBatchRecipients = document.getElementById("signalBatchRecipients");
   const signalTokenIn = document.getElementById("signalTokenIn");
   const signalRiskStatus = document.getElementById("signalRiskStatus");
   let transactionCursor = null;
@@ -771,8 +775,9 @@
     rows.forEach(tx => {
       const key = String(tx.counterparty || "").trim();
       if (key) counts.set(key, (counts.get(key) || 0) + 1);
-      if (tx.dustFlag && key) {
-        dustCounts.set(key, (dustCounts.get(key) || 0) + 1);
+      const sender = String(tx.dustSender || (tx.dustFlag ? key : "")).trim();
+      if (tx.dustFlag && sender) {
+        dustCounts.set(sender, (dustCounts.get(sender) || 0) + 1);
       }
       const changes = Array.isArray(tx.tokenChanges) ? tx.tokenChanges : [];
       if (changes.some(change => String(change.direction || "").toUpperCase() === "IN")) {
@@ -782,12 +787,16 @@
 
     const repeated = Array.from(counts.values()).filter(count => count > 1).length;
     const repeatedDustSenders = Array.from(dustCounts.values()).filter(count => count > 1).length;
-    const needsReview = repeatedDustSenders > 0 || tokenInbound > 0 || failed > 0;
+    const batchDust = rows.filter(tx => tx.isBatchDusting === true).length;
+    const maxBatchRecipients = rows.reduce((max, tx) => Math.max(max, Number(tx.batchRecipientCount || 0)), 0);
+    const needsReview = repeatedDustSenders > 0 || batchDust > 0 || tokenInbound > 0 || failed > 0;
 
     signalFailed.textContent = String(failed);
     signalDust.textContent = String(dust);
     signalRepeat.textContent = String(repeated);
     signalDustRepeat.textContent = String(repeatedDustSenders);
+    signalBatchDust.textContent = String(batchDust);
+    signalBatchRecipients.textContent = String(maxBatchRecipients);
     signalTokenIn.textContent = String(tokenInbound);
     signalRiskStatus.textContent = rows.length ? (needsReview ? "Perlu ditinjau" : "Tidak ada pola") : "—";
   }
@@ -869,6 +878,12 @@
           normalTransferOutLamports: tx.normalTransferOutLamports ?? sumLamports(normalOut).toString(),
           dustFlag: isDust,
           counterparty: counterpart,
+          dustSender: tx.dustSender || (incoming.some(item => item.dust) ? incoming.find(item => item.dust)?.address || "" : ""),
+          batchTransferCount: Number(tx.batchTransferCount || 0),
+          batchDustTransferCount: Number(tx.batchDustTransferCount || 0),
+          batchRecipientCount: Number(tx.batchRecipientCount || 0),
+          batchSenderCount: Number(tx.batchSenderCount || 0),
+          isBatchDusting: tx.isBatchDusting === true,
           typeLabel: tx.typeLabel || (category === "DUST" ? "DUST" : category.replaceAll("_", " ") || "Transaksi"),
           activityLabel: tx.activityLabel || category.replaceAll("_", " ") || "Aktivitas Solana",
           directionLabel: tx.directionLabel || (incoming.length ? "Masuk" : outgoing.length ? "Keluar" : ""),
@@ -961,7 +976,9 @@
       if (tx.directionLabel) parts.push(tx.directionLabel);
       if (tx.amountLabel) parts.push(tx.amountLabel);
       if (tx.dustFlag) parts.push("PERHATIAN: transfer sangat kecil (dust); periksa jika pengirim berulang");
-      if (tx.counterparty) parts.push("Lawan: " + tx.counterparty);
+      if (tx.isBatchDusting) parts.push("Indikasi batch: " + Number(tx.batchDustTransferCount || 0) + " transfer mikro ke " + Number(tx.batchRecipientCount || 0) + " alamat dalam transaksi yang sama");
+      if (tx.dustSender) parts.push("Pengirim dust: " + tx.dustSender);
+      else if (tx.counterparty) parts.push("Lawan: " + tx.counterparty);
       if (tx.solChange !== null && tx.solChange !== undefined && Number.isFinite(Number(tx.solChange))) {
         const change = Number(tx.solChange);
         parts.push((change > 0 ? "+" : "") + change.toFixed(9) + " SOL (bersih akun)");
