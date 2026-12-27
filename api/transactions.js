@@ -1,74 +1,51 @@
 
 /**
- * OBSYQRA Wallet Intelligence v2.4
- * Solana Wallet Transaction Intelligence API
- *
- * Environment:
- *   HELIUS_API_KEY = your Helius API key
- *
- * Endpoint:
- *   /api/transactions?address=WALLET_ADDRESS&limit=10
- *
- * Optional:
- *   &before=SIGNATURE
+ * OBSYQRA Wallet Intelligence v2.5
+ * Transaction Analyzer — Dust Detection FIX
+ * Solana Mainnet | Read-only
  */
 
-const SOLANA_MAINNET_RPC =
-  "https://api.mainnet-beta.solana.com";
-
-const SYSTEM_PROGRAM =
-  "11111111111111111111111111111111";
-
 const LAMPORTS_PER_SOL = 1_000_000_000;
-const DUST_LAMPORTS = 10_000;
-const DEFAULT_LIMIT = 10;
-const MAX_LIMIT = 50;
+const DUST_THRESHOLD = 10_000;
+const SYSTEM_PROGRAM = "11111111111111111111111111111111";
+const PUBLIC_RPC = "https://api.mainnet-beta.solana.com";
 
-function json(res, status, data) {
-  res.status(status).json(data);
+function send(res, status, body) {
+  return res.status(status).json(body);
 }
 
-function shortAddress(address) {
-  if (!address || address.length < 12) return address || "";
-  return address.slice(0, 6) + "..." + address.slice(-6);
+function toKey(value) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  return value.pubkey ? String(value.pubkey) : "";
 }
 
-function sol(lamports) {
-  return Number(lamports || 0) / LAMPORTS_PER_SOL;
+function toSOL(value) {
+  return Number(value || 0) / LAMPORTS_PER_SOL;
 }
 
-function keyString(key) {
-  if (!key) return "";
-  if (typeof key === "string") return key;
-  return key.pubkey || key.toString();
-}
-
-function getRpcEndpoints() {
+function endpoints() {
+  const list = [];
   const key = process.env.HELIUS_API_KEY;
 
-  const endpoints = [];
-
   if (key) {
-    endpoints.push(
+    list.push(
       "https://mainnet.helius-rpc.com/?api-key=" +
       encodeURIComponent(key)
     );
   }
 
-  endpoints.push(SOLANA_MAINNET_RPC);
-
-  return endpoints;
+  list.push(PUBLIC_RPC);
+  return list;
 }
 
-async function rpcRequest(endpoint, method, params) {
-  const response = await fetch(endpoint, {
+async function rpcCall(url, method, params) {
+  const response = await fetch(url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       jsonrpc: "2.0",
-      id: 1,
+      id: "obsyqra-v25",
       method,
       params
     })
@@ -78,36 +55,25 @@ async function rpcRequest(endpoint, method, params) {
     throw new Error("RPC HTTP " + response.status);
   }
 
-  const result = await response.json();
+  const data = await response.json();
 
-  if (result.error) {
-    throw new Error(
-      result.error.message || "RPC request failed"
-    );
+  if (data.error) {
+    throw new Error(data.error.message || "RPC error");
   }
 
-  return result.result;
+  return data.result;
 }
 
-async function rpc(method, params, allowNull = false) {
-  const endpoints = getRpcEndpoints();
+async function rpc(method, params, retryNull = false) {
   let lastError = null;
 
-  for (const endpoint of endpoints) {
+  for (const url of endpoints()) {
     try {
-      const result = await rpcRequest(
-        endpoint,
-        method,
-        params
-      );
+      const result = await rpcCall(url, method, params);
 
-      if (result !== null && result !== undefined) {
-        return result;
-      }
-
-      if (allowNull) {
+      if (result === null || result === undefined) {
         lastError = new Error("RPC returned empty result");
-        continue;
+        if (retryNull) continue;
       }
 
       return result;
@@ -116,128 +82,123 @@ async function rpc(method, params, allowNull = false) {
     }
   }
 
-  if (allowNull && lastError) {
-    return null;
-  }
+  if (retryNull) return null;
 
-  throw lastError || new Error("All RPC endpoints failed");
+  throw lastError || new Error("RPC unavailable");
 }
 
-function getAllInstructions(transaction) {
-  const message =
-    transaction?.transaction?.message || {};
-
+function allInstructions(tx) {
+  const message = tx?.transaction?.message || {};
   const outer = message.instructions || [];
+  const groups = tx?.meta?.innerInstructions || [];
 
-  const innerGroups =
-    transaction?.meta?.innerInstructions || [];
-
-  const inner = [];
-
-  for (const group of innerGroups) {
-    if (Array.isArray(group.instructions)) {
-      inner.push(...group.instructions);
-    }
-  }
+  const inner = groups.flatMap(group =>
+    Array.isArray(group.instructions)
+      ? group.instructions
+      : []
+  );
 
   return [...outer, ...inner];
 }
 
 /**
- * Only System Program transfers are counted as SOL transfers.
- * SPL Token transfers are deliberately excluded here.
+ * Only count parsed System Program transfers as SOL.
+ * SPL Token transfers are excluded.
  */
-function getSolTransfers(transaction, wallet) {
-  const transfers = [];
-  const instructions = getAllInstructions(transaction);
+function parseSOLTransfers(tx, wallet) {
+  const output = [];
 
-  for (const instruction of instructions) {
-    const program = instruction.program || "";
-    const programId = keyString(instruction.programId);
-
-    const isSystemProgram =
-      program === "system" ||
+  for (const ix of allInstructions(tx)) {
+    const programId = toKey(ix.programId);
+    const isSystem =
+      ix.program === "system" ||
       programId === SYSTEM_PROGRAM;
 
-    if (!isSystemProgram) continue;
+    if (!isSystem) continue;
 
-    const parsed = instruction.parsed;
-
-    if (!parsed || parsed.type !== "transfer") {
-      continue;
-    }
+    const parsed = ix.parsed;
+    if (!parsed || parsed.type !== "transfer") continue;
 
     const info = parsed.info || {};
-    const amount = Number(info.lamports || 0);
 
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (!info.source || !info.destination) continue;
+
+    let amount;
+
+    try {
+      amount = BigInt(String(info.lamports));
+    } catch {
       continue;
     }
 
-    const source = info.source || "";
-    const destination = info.destination || "";
+    if (amount <= 0n) continue;
 
-    if (source === wallet) {
-      transfers.push({
+    const lamports = Number(amount);
+
+    if (!Number.isSafeInteger(lamports)) continue;
+
+    if (info.source === wallet) {
+      output.push({
         direction: "OUT",
-        address: destination,
-        lamports: amount,
-        sol: sol(amount)
+        address: info.destination,
+        lamports,
+        sol: toSOL(lamports),
+        dust: lamports <= DUST_THRESHOLD
       });
     }
 
-    if (destination === wallet) {
-      transfers.push({
+    if (info.destination === wallet) {
+      output.push({
         direction: "IN",
-        address: source,
-        lamports: amount,
-        sol: sol(amount)
+        address: info.source,
+        lamports,
+        sol: toSOL(lamports),
+        dust: lamports <= DUST_THRESHOLD
       });
     }
   }
 
-  return transfers;
+  return output;
 }
 
-function getTokenChanges(transaction, wallet) {
-  const meta = transaction?.meta || {};
+function parseTokenChanges(tx, wallet) {
+  const pre = tx?.meta?.preTokenBalances || [];
+  const post = tx?.meta?.postTokenBalances || [];
 
-  const pre = meta.preTokenBalances || [];
-  const post = meta.postTokenBalances || [];
+  const changes = new Map();
 
-  const balances = new Map();
-
-  function addBalances(items, sign) {
+  function collect(items, sign) {
     for (const item of items) {
-      // Owner may be absent in some RPC responses.
-      // Do not guess ownership when it is unavailable.
+      // Do not guess ownership if RPC omits owner.
       if (item.owner !== wallet) continue;
 
       const mint = item.mint || "";
-      const accountIndex = item.accountIndex;
-      const key = String(accountIndex) + ":" + mint;
+      const index = item.accountIndex;
+      const id = String(index) + ":" + mint;
 
-      const amount = Number(
+      const raw =
         item.uiTokenAmount?.uiAmountString ??
         item.uiTokenAmount?.uiAmount ??
-        0
-      );
+        "0";
 
-      const current = balances.get(key) || {
+      const amount = Number(raw);
+      if (!Number.isFinite(amount)) continue;
+
+      const current = changes.get(id) || {
         mint,
-        accountIndex,
+        accountIndex: index,
         change: 0
       };
 
       current.change += sign * amount;
-      balances.set(key, current);
+      changes.set(id, current);
     }
   }
 
-  addBalances(pre, -1);
-  addBalances(post, 1);
+  collect(pre, -1);
+  collect(post, 1);
 
-  return Array.from(balances.values())
+  return [...changes.values()]
     .filter(item => Math.abs(item.change) > 0)
     .map(item => ({
       mint: item.mint,
@@ -247,20 +208,18 @@ function getTokenChanges(transaction, wallet) {
     }));
 }
 
-function getSolBalanceChange(transaction, wallet) {
-  const message =
-    transaction?.transaction?.message || {};
-
-  const keys = message.accountKeys || [];
+function netSOLChange(tx, wallet) {
+  const keys =
+    tx?.transaction?.message?.accountKeys || [];
 
   const index = keys.findIndex(
-    key => keyString(key) === wallet
+    item => toKey(item) === wallet
   );
 
   if (index < 0) return 0;
 
-  const pre = transaction?.meta?.preBalances || [];
-  const post = transaction?.meta?.postBalances || [];
+  const pre = tx?.meta?.preBalances || [];
+  const post = tx?.meta?.postBalances || [];
 
   if (
     typeof pre[index] !== "number" ||
@@ -269,43 +228,138 @@ function getSolBalanceChange(transaction, wallet) {
     return 0;
   }
 
-  // This is net account balance change.
-  // It may include fees and rent, not only transfers.
   return post[index] - pre[index];
 }
 
-function classifyTransaction(
-  failed,
-  solTransfers,
-  tokenChanges,
-  solChange
-) {
+function classify(failed, transfers, tokens) {
   if (failed) return "FAILED";
 
-  const incoming = solTransfers.some(
-    item => item.direction === "IN"
-  );
-
-  const outgoing = solTransfers.some(
-    item => item.direction === "OUT"
-  );
-
-  if (tokenChanges.length > 0) {
-    if (incoming && outgoing) return "SWAP_OR_COMPLEX";
-    if (incoming) return "TOKEN_ACTIVITY";
-    if (outgoing) return "TOKEN_ACTIVITY";
+  if (tokens.length > 0) {
     return "TOKEN_ACTIVITY";
   }
 
-  if (incoming && outgoing) return "COMPLEX_TRANSFER";
-  if (incoming) return "SOL_IN";
-  if (outgoing) return "SOL_OUT";
+  if (transfers.length > 0) {
+    const onlyDust = transfers.every(
+      item => item.lamports <= DUST_THRESHOLD
+    );
 
-  if (Math.abs(solChange) <= DUST_LAMPORTS) {
-    return "DUST_OR_NO_NET_CHANGE";
+    if (onlyDust) return "DUST";
+
+    const incoming = transfers.some(
+      item => item.direction === "IN"
+    );
+
+    const outgoing = transfers.some(
+      item => item.direction === "OUT"
+    );
+
+    if (incoming && outgoing) return "COMPLEX_TRANSFER";
+    if (incoming) return "SOL_IN";
+    if (outgoing) return "SOL_OUT";
   }
 
-  return solChange > 0 ? "SOL_NET_IN" : "SOL_NET_OUT";
+  return "OTHER";
+}
+
+function analyze(info, tx, wallet) {
+  const failed = info.err !== null;
+
+  const transfers = tx
+    ? parseSOLTransfers(tx, wallet)
+    : [];
+
+  const tokens = tx
+    ? parseTokenChanges(tx, wallet)
+    : [];
+
+  const netChange = tx
+    ? netSOLChange(tx, wallet)
+    : 0;
+
+  const incoming = transfers
+    .filter(item => item.direction === "IN");
+
+  const outgoing = transfers
+    .filter(item => item.direction === "OUT");
+
+  const dustTransfers = transfers
+    .filter(item => item.lamports <= DUST_THRESHOLD);
+
+  const normalIncoming = incoming
+    .filter(item => !item.dust);
+
+  const normalOutgoing = outgoing
+    .filter(item => !item.dust);
+
+  const category = classify(
+    failed,
+    transfers,
+    tokens
+  );
+
+  const inLamports = incoming.reduce(
+    (sum, item) => sum + item.lamports,
+    0
+  );
+
+  const outLamports = outgoing.reduce(
+    (sum, item) => sum + item.lamports,
+    0
+  );
+
+  const dustLamports = dustTransfers.reduce(
+    (sum, item) => sum + item.lamports,
+    0
+  );
+
+  return {
+    signature: info.signature,
+    shortSignature:
+      info.signature.slice(0, 12) + "...",
+
+    slot: info.slot,
+    blockTime: info.blockTime || null,
+
+    status: failed ? "FAILED" : "SUCCESS",
+    category,
+
+    feeLamports: tx?.meta?.fee || 0,
+    feeSOL: toSOL(tx?.meta?.fee || 0),
+
+    solChangeLamports: netChange,
+    solChange: toSOL(netChange),
+
+    solTransferInLamports: inLamports,
+    solTransferOutLamports: outLamports,
+
+    solTransferIn: toSOL(inLamports),
+    solTransferOut: toSOL(outLamports),
+
+    normalTransferIn: toSOL(
+      normalIncoming.reduce(
+        (sum, item) => sum + item.lamports,
+        0
+      )
+    ),
+
+    normalTransferOut: toSOL(
+      normalOutgoing.reduce(
+        (sum, item) => sum + item.lamports,
+        0
+      )
+    ),
+
+    dustLamports,
+    dustSOL: toSOL(dustLamports),
+    dustCount: dustTransfers.length,
+    isDust: category === "DUST",
+
+    solTransfers: transfers,
+    tokenChanges: tokens,
+
+    transactionLoaded: !!tx,
+    error: info.err || null
+  };
 }
 
 async function getTransaction(signature) {
@@ -323,130 +377,53 @@ async function getTransaction(signature) {
   );
 }
 
-async function getSignatures(address, limit, before) {
+async function getSignatures(wallet, limit, before) {
   const options = {
     limit,
     commitment: "confirmed"
   };
 
-  if (before) {
-    options.before = before;
-  }
+  if (before) options.before = before;
 
   return rpc(
     "getSignaturesForAddress",
-    [address, options]
+    [wallet, options]
   );
-}
-
-function enrichTransaction(signatureInfo, transaction, wallet) {
-  const failed = signatureInfo.err !== null;
-
-  const solTransfers = transaction
-    ? getSolTransfers(transaction, wallet)
-    : [];
-
-  const tokenChanges = transaction
-    ? getTokenChanges(transaction, wallet)
-    : [];
-
-  const solChange = transaction
-    ? getSolBalanceChange(transaction, wallet)
-    : 0;
-
-  const incomingLamports = solTransfers
-    .filter(item => item.direction === "IN")
-    .reduce((sum, item) => sum + item.lamports, 0);
-
-  const outgoingLamports = solTransfers
-    .filter(item => item.direction === "OUT")
-    .reduce((sum, item) => sum + item.lamports, 0);
-
-  const category = classifyTransaction(
-    failed,
-    solTransfers,
-    tokenChanges,
-    solChange
-  );
-
-  return {
-    signature: signatureInfo.signature,
-    shortSignature:
-      signatureInfo.signature.slice(0, 12) + "...",
-
-    slot: signatureInfo.slot,
-    blockTime: signatureInfo.blockTime || null,
-
-    status: failed ? "FAILED" : "SUCCESS",
-    category,
-
-    feeLamports:
-      transaction?.meta?.fee || 0,
-
-    feeSOL: sol(
-      transaction?.meta?.fee || 0
-    ),
-
-    solChangeLamports: solChange,
-    solChange: sol(solChange),
-
-    solTransferInLamports: incomingLamports,
-    solTransferOutLamports: outgoingLamports,
-
-    solTransferIn: sol(incomingLamports),
-    solTransferOut: sol(outgoingLamports),
-
-    isDust:
-      !failed &&
-      incomingLamports === 0 &&
-      outgoingLamports === 0 &&
-      tokenChanges.length === 0 &&
-      Math.abs(solChange) <= DUST_LAMPORTS,
-
-    solTransfers,
-    tokenChanges,
-
-    error: signatureInfo.err || null,
-
-    transactionLoaded: !!transaction
-  };
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+
   if (req.method !== "GET") {
-    return json(res, 405, {
+    return send(res, 405, {
       success: false,
       error: "Method not allowed"
     });
   }
 
   try {
-    const address = String(
+    const wallet = String(
       req.query.address || ""
     ).trim();
 
-    if (
-      !address ||
-      address.length < 32 ||
-      address.length > 64
-    ) {
-      return json(res, 400, {
+    if (wallet.length < 32 || wallet.length > 64) {
+      return send(res, 400, {
         success: false,
-        error: "Valid Solana wallet address is required"
+        error: "Invalid Solana wallet address"
       });
     }
 
-    const requestedLimit = Number(
-      req.query.limit || DEFAULT_LIMIT
+    const rawLimit = Number(
+      req.query.limit || 10
     );
 
     const limit = Math.min(
-      MAX_LIMIT,
+      50,
       Math.max(
         1,
-        Number.isFinite(requestedLimit)
-          ? Math.floor(requestedLimit)
-          : DEFAULT_LIMIT
+        Number.isFinite(rawLimit)
+          ? Math.floor(rawLimit)
+          : 10
       )
     );
 
@@ -455,110 +432,110 @@ export default async function handler(req, res) {
       : null;
 
     const signatures = await getSignatures(
-      address,
+      wallet,
       limit,
       before
     );
 
-    const results = await Promise.all(
-      signatures.map(async signatureInfo => {
+    const transactions = await Promise.all(
+      signatures.map(async info => {
         try {
-          const transaction = await getTransaction(
-            signatureInfo.signature
-          );
-
-          return enrichTransaction(
-            signatureInfo,
-            transaction,
-            address
-          );
-        } catch (error) {
-          // Keep the signature visible even if transaction
-          // details cannot be retrieved.
-          return enrichTransaction(
-            signatureInfo,
-            null,
-            address
-          );
+          const tx = await getTransaction(info.signature);
+          return analyze(info, tx, wallet);
+        } catch {
+          return analyze(info, null, wallet);
         }
       })
     );
 
-    const summary = {
-      total: results.length,
+    const dust = transactions.filter(
+      item => item.isDust
+    );
 
-      successful: results.filter(
-        item => item.status === "SUCCESS"
-      ).length,
+    const failed = transactions.filter(
+      item => item.status === "FAILED"
+    );
 
-      failed: results.filter(
-        item => item.status === "FAILED"
-      ).length,
+    const tokenActivity = transactions.filter(
+      item => item.tokenChanges.length > 0
+    );
 
-      incomingSOL: results.reduce(
-        (sum, item) => sum + item.solTransferIn,
-        0
-      ),
+    const incomingNormal = transactions.reduce(
+      (sum, item) => sum + item.normalTransferIn,
+      0
+    );
 
-      outgoingSOL: results.reduce(
-        (sum, item) => sum + item.solTransferOut,
-        0
-      ),
+    const outgoingNormal = transactions.reduce(
+      (sum, item) => sum + item.normalTransferOut,
+      0
+    );
 
-      tokenActivity: results.filter(
-        item => item.tokenChanges.length > 0
-      ).length,
+    const incomingDust = transactions.reduce(
+      (sum, item) =>
+        sum + item.dustLamports,
+      0
+    );
 
-      dust: results.filter(
-        item => item.isDust
-      ).length,
+    const nextBefore = signatures.length
+      ? signatures[signatures.length - 1].signature
+      : null;
 
-      unavailableDetails: results.filter(
-        item => !item.transactionLoaded
-      ).length
-    };
-
-    const nextBefore =
-      signatures.length > 0
-        ? signatures[signatures.length - 1].signature
-        : null;
-
-    return json(res, 200, {
+    return send(res, 200, {
       success: true,
-      version: "2.4",
-      wallet: address,
-      shortWallet: shortAddress(address),
+      version: "2.5",
+      wallet,
 
       provider: process.env.HELIUS_API_KEY
         ? "Helius with public RPC fallback"
         : "Public Solana RPC",
 
-      count: results.length,
+      count: transactions.length,
       limit,
 
       pagination: {
-        before: before,
+        before,
         nextBefore,
         hasMore: signatures.length === limit
       },
 
-      summary,
-      transactions: results,
+      summary: {
+        total: transactions.length,
+
+        successful: transactions.filter(
+          item => item.status === "SUCCESS"
+        ).length,
+
+        failed: failed.length,
+
+        incomingSOL: incomingNormal,
+        outgoingSOL: outgoingNormal,
+
+        dust: dust.length,
+        dustSOL: toSOL(incomingDust),
+
+        tokenActivity: tokenActivity.length,
+
+        unavailableDetails: transactions.filter(
+          item => !item.transactionLoaded
+        ).length
+      },
+
+      transactions,
 
       disclaimer:
-        "SOL transfer totals include parsed System Program transfers only. Net SOL balance change may include fees and rent. Token changes are reported only when RPC owner data matches the wallet. Complex swaps may not be fully classified."
+        "Dust is based on individual parsed System Program transfers at or below 0.00001 SOL. Token changes require matching RPC owner data. Net SOL change may include fees and rent. Complex swaps may not be fully classified."
     });
 
   } catch (error) {
     console.error(
-      "OBSYQRA transactions v2.4 error:",
+      "OBSYQRA v2.5:",
       error.message
     );
 
-    return json(res, 500, {
+    return send(res, 500, {
       success: false,
-      version: "2.4",
-      error: "Unable to load wallet transactions",
+      version: "2.5",
+      error: "Unable to load transactions",
       details: error.message
     });
   }
