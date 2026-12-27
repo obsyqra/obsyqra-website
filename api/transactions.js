@@ -1,6 +1,6 @@
 
 /**
- * OBSYQRA Wallet Intelligence v2.6
+ * OBSYQRA Wallet Intelligence v2.8
  * Transaction Analyzer — RPC Fallback + Dust Precision FIX
  * Solana Mainnet | Read-only
  *
@@ -74,7 +74,7 @@ async function rpcCall(url, method, params) {
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
-      id: "obsyqra-v26",
+      id: "obsyqra-v28",
       method,
       params
     })
@@ -232,6 +232,25 @@ function parseSOLTransfers(tx, wallet) {
     }
   }
 
+  return output;
+}
+
+// Inspect every parsed System Program transfer in the transaction, not only
+// transfers directly involving the connected wallet. This detects batch sends.
+function parseAllSystemTransfers(tx) {
+  const output = [];
+  for (const ix of allInstructions(tx)) {
+    const programId = toKey(ix.programId);
+    const isSystem = ix.program === "system" || programId === SYSTEM_PROGRAM;
+    if (!isSystem || !ix.parsed || ix.parsed.type !== "transfer") continue;
+    const info = ix.parsed.info || {};
+    if (!info.source || !info.destination) continue;
+    let amount;
+    try { amount = BigInt(String(info.lamports)); } catch { continue; }
+    if (amount <= 0n || amount > BigInt(Number.MAX_SAFE_INTEGER)) continue;
+    const lamports = Number(amount);
+    output.push({ source: info.source, destination: info.destination, lamports, dust: lamports <= DUST_THRESHOLD });
+  }
   return output;
 }
 
@@ -424,6 +443,15 @@ function analyze(info, tx, wallet) {
     ...dustOutgoing
   ];
 
+  const allSystemTransfers = tx && !failed ? parseAllSystemTransfers(tx) : [];
+  const batchDustTransfers = allSystemTransfers.filter(item => item.dust);
+  const batchRecipients = new Set(batchDustTransfers.map(item => item.destination));
+  const batchSenders = new Set(batchDustTransfers.map(item => item.source));
+  const inboundDustSenders = [...new Set(dustIncoming.map(item => item.address))];
+  const outboundDustRecipients = [...new Set(dustOutgoing.map(item => item.address))];
+  const isBatchDusting = dustIncoming.length > 0 &&
+    (batchDustTransfers.length >= 3 || batchRecipients.size >= 5);
+
   const inLamports = sumLamports(incoming);
   const outLamports = sumLamports(outgoing);
 
@@ -492,6 +520,16 @@ function analyze(info, tx, wallet) {
     isDust:
       transfers.length > 0 &&
       transfers.every(item => item.dust),
+
+    // Batch indicators are screening signals, not a fraud verdict.
+    dustSender: inboundDustSenders[0] || "",
+    dustSenders: inboundDustSenders,
+    dustRecipients: outboundDustRecipients,
+    batchTransferCount: allSystemTransfers.length,
+    batchDustTransferCount: batchDustTransfers.length,
+    batchRecipientCount: batchRecipients.size,
+    batchSenderCount: batchSenders.size,
+    isBatchDusting,
 
     solTransfers: transfers,
     tokenChanges: tokens,
@@ -654,7 +692,7 @@ export default async function handler(req, res) {
 
     return send(res, 200, {
       success: true,
-      version: "2.6",
+      version: "2.8",
       wallet,
 
       provider: process.env.HELIUS_API_KEY
@@ -686,6 +724,9 @@ export default async function handler(req, res) {
         // Dust transactions and transfer totals.
         dust: dustTransactions.length,
         dustTransfers: dustTransferCount,
+        batchDustTransactions: transactions.filter(item => item.isBatchDusting).length,
+        batchDustTransfers: transactions.reduce((sum, item) => sum + (item.batchDustTransferCount || 0), 0),
+        maxBatchRecipients: transactions.reduce((max, item) => Math.max(max, item.batchRecipientCount || 0), 0),
 
         dustIncomingSOL:
           toSOL(incomingDustLamports),
@@ -709,18 +750,18 @@ export default async function handler(req, res) {
       transactions,
 
       disclaimer:
-        "Dust is based on individual parsed System Program transfers at or below 0.00001 SOL. Normal SOL totals exclude dust. Token changes require matching RPC owner data. Net SOL change may include fees and rent. Missing transaction details are not classified as confirmed transfers. Complex swaps may not be fully classified."
+        "Dust is based on individual parsed System Program transfers at or below 0.00001 SOL. Batch indicators count parsed transfers and unique destinations in each loaded transaction; they are screening signals, not proof of malicious intent. Normal SOL totals exclude dust. Token changes require matching RPC owner data. Net SOL change may include fees and rent. Missing transaction details are not classified as confirmed transfers. Complex swaps may not be fully classified."
     });
 
   } catch (error) {
     console.error(
-      "OBSYQRA v2.6:",
+      "OBSYQRA v2.8:",
       error.message
     );
 
     return send(res, 500, {
       success: false,
-      version: "2.6",
+      version: "2.8",
       error: "Unable to load transactions",
       details: error.message
     });
