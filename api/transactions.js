@@ -1,4 +1,4 @@
-// OBSYQRA Dashboard Wallet v1.8 — Precision & Fee-Payer Analyzer
+// OBSYQRA Dashboard Wallet v2.0 — Multi-RPC Transaction Detail Fallback
 // Read-only Solana Mainnet RPC. No signing, transfer, swap, or key handling.
 
 const RPC_ENDPOINTS = [
@@ -14,7 +14,7 @@ async function rpcRequest(endpoint, method, params) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json", "accept": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: "obsyqra-v1.9", method, params })
+    body: JSON.stringify({ jsonrpc: "2.0", id: "obsyqra-v2.0", method, params })
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error("RPC HTTP " + response.status);
@@ -29,8 +29,18 @@ async function callWithFallback(method, params, preferredEndpoint) {
     : RPC_ENDPOINTS;
   let lastError;
   for (const endpoint of endpoints) {
-    try { return { result: await rpcRequest(endpoint, method, params), endpoint }; }
-    catch (error) { lastError = error; }
+    try {
+      const result = await rpcRequest(endpoint, method, params);
+      // Some public RPC nodes return JSON-RPC result:null for old/pruned transactions.
+      // Treat null as unavailable and continue to the next provider.
+      if (result === null || result === undefined) {
+        lastError = new Error("Detail transaksi tidak tersedia pada RPC ini.");
+        continue;
+      }
+      return { result, endpoint };
+    } catch (error) {
+      lastError = error;
+    }
   }
   throw lastError || new Error("Semua RPC tidak tersedia.");
 }
@@ -262,8 +272,8 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       success: true,
       source: "solana-mainnet-rpc",
-      analyzerVersion: "1.9",
-      detailLevel: "wallet-intelligence-sol-transfer-summary-token-activity-dust-filter",
+      analyzerVersion: "2.0",
+      detailLevel: "multi-rpc-null-fallback-sol-transfer-token-activity-dust-filter",
       dustThresholdSol: DUST_THRESHOLD_LAMPORTS / LAMPORTS_PER_SOL,
       data: output,
       nextBefore: signatures.length === limit && last ? last.signature : null
