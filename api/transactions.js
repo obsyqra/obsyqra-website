@@ -1,6 +1,6 @@
 
 /**
- * OBSYQRA Wallet Intelligence v2.8
+ * OBSYQRA Wallet Intelligence v2.9
  * Transaction Analyzer — RPC Fallback + Dust Precision FIX
  * Solana Mainnet | Read-only
  *
@@ -74,7 +74,7 @@ async function rpcCall(url, method, params) {
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
-      id: "obsyqra-v28",
+      id: "obsyqra-v29",
       method,
       params
     })
@@ -414,6 +414,10 @@ function analyze(info, tx, wallet) {
     ? netSOLChange(tx, wallet)
     : 0;
 
+  const accountKeys = tx?.transaction?.message?.accountKeys || [];
+  const feePayer = accountKeys.length ? toKey(accountKeys[0]) : "";
+  const walletPaidFee = Boolean(feePayer && feePayer === wallet);
+
   const incoming = transfers.filter(
     item => item.direction === "IN"
   );
@@ -484,6 +488,10 @@ function analyze(info, tx, wallet) {
 
     feeLamports: tx?.meta?.fee || 0,
     feeSOL: toSOL(tx?.meta?.fee || 0),
+    feePayer,
+    walletPaidFee,
+    counterparty: (transfers[0] && transfers[0].address) || "",
+    tokenChangeCount: tokens.length,
 
     // Net account change can include fees and rent.
     solChangeLamports: netChange,
@@ -692,7 +700,7 @@ export default async function handler(req, res) {
 
     return send(res, 200, {
       success: true,
-      version: "2.8",
+      version: "2.9",
       wallet,
 
       provider: process.env.HELIUS_API_KEY
@@ -750,20 +758,20 @@ export default async function handler(req, res) {
       transactions,
 
       disclaimer:
-        "Dust is based on individual parsed System Program transfers at or below 0.00001 SOL. Batch indicators count parsed transfers and unique destinations in each loaded transaction; they are screening signals, not proof of malicious intent. Normal SOL totals exclude dust. Token changes require matching RPC owner data. Net SOL change may include fees and rent. Missing transaction details are not classified as confirmed transfers. Complex swaps may not be fully classified."
+        "Dust is based on individual parsed System Program transfers at or below 0.00001 SOL. Batch indicators count parsed transfers and unique destinations in each loaded transaction; they are screening signals, not proof of malicious intent. Normal SOL totals exclude dust; gross transfer lamports are also returned per transaction. Token changes require matching RPC owner data. Net SOL change may include fees and rent. Missing transaction details are not classified as confirmed transfers. Complex swaps may not be fully classified."
     });
 
   } catch (error) {
     console.error(
-      "OBSYQRA v2.8:",
+      "OBSYQRA v2.9:",
       error.message
     );
 
     return send(res, 500, {
       success: false,
-      version: "2.8",
+      version: "2.9",
       error: "Unable to load transactions",
-      details: error.message
+      details: "RPC tidak dapat memuat riwayat saat ini. Coba lagi beberapa saat."
     });
   }
 }
