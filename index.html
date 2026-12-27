@@ -541,7 +541,7 @@
     dashboardWalletHint.textContent = shortenAddress(address);
     explorerLink.href = SOLSCAN_ACCOUNT + encodeURIComponent(address);
     explorerLink.hidden = false;
-    activityStatus.textContent = appendTransactions ? "Memuat transaksi sebelumnya..." : "Memuat riwayat transaksi terindeks...";
+    activityStatus.textContent = appendTransactions ? "Memuat transaksi sebelumnya..." : "Memuat riwayat transaksi dari Solana RPC...";
     refreshWalletButton.disabled = true;
     loadMoreButton.disabled = true;
 
@@ -589,7 +589,7 @@
       } else if (!rows.length) {
         activityStatus.textContent = "Tidak ada transaksi lebih lama.";
       } else {
-        activityStatus.textContent = "Menampilkan riwayat transaksi terindeks Solscan.";
+        activityStatus.textContent = "Menampilkan riwayat transaksi langsung dari Solana Mainnet RPC.";
         rows.forEach((tx) => {
           const row = document.createElement("div");
           row.className = "tx-row";
@@ -623,7 +623,7 @@
       transactionCursor = payload.nextBefore || null;
       loadMoreButton.hidden = !transactionCursor || rows.length === 0;
     } catch (error) {
-      activityStatus.textContent = "Riwayat transaksi gagal dimuat: " + (error.message || "Server tidak merespons") + ". Periksa konfigurasi API di Vercel.";
+      activityStatus.textContent = "Riwayat transaksi gagal dimuat: " + (error.message || "Server tidak merespons") + ". Coba Refresh beberapa saat lagi.";
     } finally {
       refreshInProgress = false;
       refreshWalletButton.disabled = false;
