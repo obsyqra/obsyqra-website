@@ -104,7 +104,7 @@
     .status{font-size:13px;color:var(--muted);margin-top:8px;min-height:20px}
     [hidden]{display:none!important}
 
-    /* OBSYQRA Wallet Dashboard v1 */
+    /* OBSYQRA Wallet Intelligence v1 */
     .dashboard-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:18px}
     .balance-card{background:linear-gradient(130deg,rgba(14,44,76,.95),rgba(35,18,73,.92));border-color:rgba(69,232,244,.35)}
     .dash-label{font-size:11px;letter-spacing:2px;font-weight:900;color:var(--cyan)}
@@ -209,7 +209,18 @@
       html{scroll-behavior:auto}
       *,*::before,*::after{transition:none!important}
     }
-  </style>
+  
+    .wi-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 14px}
+    .wi-tile{min-width:0;padding:14px;border:1px solid var(--line);border-radius:14px;background:rgba(5,15,38,.58)}
+    .wi-tile span{display:block;color:var(--muted);font-size:12px;line-height:1.4}
+    .wi-tile strong{display:block;margin-top:7px;color:var(--cyan);font-size:16px;overflow-wrap:anywhere}
+    .wi-controls{display:flex;align-items:center;gap:12px;margin:14px 0 8px;flex-wrap:wrap}
+    .wi-filter-label{color:var(--muted);font-size:13px}
+    .wi-filter{max-width:100%;padding:11px 14px;border-radius:11px;border:1px solid var(--line);background:#0b1730;color:var(--white);font:inherit}
+    .wi-scope{font-size:12px;margin:6px 0 14px}
+    @media(max-width:650px){.wi-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.wi-tile strong{font-size:15px}}
+
+</style>
 </head>
 <body>
 <header class="topbar">
@@ -321,7 +332,7 @@
   <section id="walletDashboard" aria-labelledby="dashboardTitle">
     <div class="section-head">
       <div class="kicker">Your Solana overview</div>
-      <h2 id="dashboardTitle">OBSYQRA Wallet Dashboard</h2>
+      <h2 id="dashboardTitle">OBSYQRA Wallet Intelligence</h2>
       <p class="sub">Ringkasan publik wallet yang sedang terhubung. Data dibaca dari jaringan Solana; OBSYQRA tidak menyimpan aset atau private key.</p>
     </div>
     <div class="dashboard-grid">
@@ -353,6 +364,23 @@
         <button class="btn btn-outline refresh-btn" id="refreshWallet" type="button">↻ Refresh</button>
       </div>
       <div id="activityStatus" class="dash-muted">Hubungkan wallet untuk memuat aktivitas publik.</div>
+      <div class="wi-summary" id="walletIntelligence" aria-live="polite">
+        <div class="wi-tile"><span>Transfer SOL masuk</span><strong id="wiIn">—</strong></div>
+        <div class="wi-tile"><span>Transfer SOL keluar</span><strong id="wiOut">—</strong></div>
+        <div class="wi-tile"><span>Transaksi dimuat</span><strong id="wiCount">—</strong></div>
+        <div class="wi-tile"><span>Transfer dust</span><strong id="wiDust">—</strong></div>
+      </div>
+      <div class="wi-controls">
+        <label class="wi-filter-label" for="txFilter">Filter aktivitas</label>
+        <select id="txFilter" class="wi-filter">
+          <option value="all">Semua aktivitas</option>
+          <option value="sol">Transfer SOL</option>
+          <option value="token">Aktivitas token</option>
+          <option value="dust">Dust / transfer sangat kecil</option>
+          <option value="failed">Transaksi gagal</option>
+        </select>
+      </div>
+      <div class="dash-muted wi-scope">Ringkasan dihitung dari transaksi yang sudah dimuat di halaman ini, bukan total seluruh riwayat wallet.</div>
       <div id="transactionList" class="transaction-list"></div>
       <button class="btn btn-outline load-more-btn" id="loadMoreTransactions" type="button" hidden>Muat transaksi sebelumnya</button>
       <div class="explorer-row"><a id="explorerLink" href="https://solscan.io" target="_blank" rel="noopener noreferrer" hidden>Buka wallet di Solscan ↗</a></div>
@@ -400,6 +428,12 @@
   const dashboardWalletHint = document.getElementById("dashboardWalletHint");
   const activityStatus = document.getElementById("activityStatus");
   const transactionList = document.getElementById("transactionList");
+  const txFilter = document.getElementById("txFilter");
+  const wiIn = document.getElementById("wiIn");
+  const wiOut = document.getElementById("wiOut");
+  const wiCount = document.getElementById("wiCount");
+  const wiDust = document.getElementById("wiDust");
+  let loadedTransactions = [];
   const refreshWalletButton = document.getElementById("refreshWallet");
   const explorerLink = document.getElementById("explorerLink");
   const copyAddressButton = document.getElementById("copyWalletAddress");
@@ -548,6 +582,8 @@
     if (!appendTransactions) {
       transactionCursor = null;
       transactionList.replaceChildren();
+      loadedTransactions = [];
+      updateWalletIntelligence();
       loadMoreButton.hidden = true;
     }
 
@@ -582,60 +618,15 @@
       if (currentWalletAddress !== address) return;
 
       const rows = payload.data;
-      if (!appendTransactions) transactionList.replaceChildren();
-
+      if (!appendTransactions) loadedTransactions = [];
+      loadedTransactions = loadedTransactions.concat(rows);
+      renderWalletIntelligence();
       if (!rows.length && !appendTransactions) {
         activityStatus.textContent = "Belum ada transaksi yang ditemukan untuk wallet ini.";
       } else if (!rows.length) {
         activityStatus.textContent = "Tidak ada transaksi lebih lama.";
       } else {
         activityStatus.textContent = "Menampilkan riwayat transaksi langsung dari Solana Mainnet RPC.";
-        rows.forEach((tx) => {
-          const row = document.createElement("div");
-          row.className = "tx-row";
-          const main = document.createElement("div");
-          main.className = "tx-main";
-          const title = document.createElement("div");
-          title.className = "tx-title";
-          title.textContent = tx.typeLabel || (String(tx.status || "").toLowerCase() === "success" ? "Transaksi berhasil" : "Transaksi gagal");
-          const badge = document.createElement("div");
-          const success = String(tx.status || "").toLowerCase() === "success";
-          badge.className = "tx-status " + (success ? "ok" : "fail");
-          badge.textContent = success ? "SUCCESS" : "FAILED";
-          const meta = document.createElement("div");
-          meta.className = "tx-meta";
-          const timestamp = Number(tx.block_time || 0);
-          const date = timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID") : "Waktu tidak tersedia";
-          meta.textContent = date + " · " + (tx.activityLabel || "Aktivitas Solana");
-
-          const detail = document.createElement("div");
-          detail.className = "tx-meta";
-          const parts = [];
-          if (tx.directionLabel) parts.push(tx.directionLabel);
-          if (tx.amountLabel) parts.push(tx.amountLabel);
-          if (tx.dustFlag) parts.push("PERHATIAN: transfer sangat kecil (kemungkinan dust)");
-          if (tx.counterparty) parts.push("Lawan: " + tx.counterparty);
-          if (tx.solChange !== null && tx.solChange !== undefined && Number.isFinite(Number(tx.solChange))) {
-            const change = Number(tx.solChange);
-            parts.push((change > 0 ? "+" : "") + change.toFixed(9) + " SOL (bersih akun)");
-          }
-          if (tx.feeSol !== null && tx.feeSol !== undefined && Number.isFinite(Number(tx.feeSol))) {
-            const feeLabel = tx.walletPaidFee ? "Biaya jaringan (dibayar wallet)" : "Biaya jaringan transaksi (fee payer lain)";
-            parts.push(feeLabel + ": " + Number(tx.feeSol).toFixed(9) + " SOL");
-          }
-          if (parts.length) detail.textContent = parts.join(" · ");
-
-          const link = document.createElement("a");
-          link.className = "tx-link";
-          link.href = "https://solscan.io/tx/" + encodeURIComponent(tx.tx_hash || "");
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.textContent = "Detail ↗";
-          main.append(title, badge, meta);
-          if (parts.length) main.append(detail);
-          row.append(main, link);
-          transactionList.append(row);
-        });
       }
       transactionCursor = payload.nextBefore || null;
       loadMoreButton.hidden = !transactionCursor || rows.length === 0;
@@ -647,6 +638,90 @@
       loadMoreButton.disabled = false;
     }
   }
+
+
+  function formatLamportsForSummary(value) {
+    try {
+      const n = BigInt(String(value || "0"));
+      const whole = n / 1000000000n;
+      const fraction = (n % 1000000000n).toString().padStart(9, "0").replace(/0+$/, "");
+      return whole.toString() + (fraction ? "." + fraction : "");
+    } catch (_) { return "0"; }
+  }
+
+  function updateWalletIntelligence() {
+    const rows = loadedTransactions;
+    const incoming = rows.reduce((sum, tx) => sum + BigInt(String(tx.solTransferInLamports || "0")), 0n);
+    const outgoing = rows.reduce((sum, tx) => sum + BigInt(String(tx.solTransferOutLamports || "0")), 0n);
+    wiIn.textContent = formatLamportsForSummary(incoming.toString()) + " SOL";
+    wiOut.textContent = formatLamportsForSummary(outgoing.toString()) + " SOL";
+    wiCount.textContent = String(rows.length);
+    wiDust.textContent = String(rows.filter(tx => tx.dustFlag).length);
+  }
+
+  function renderWalletIntelligence() {
+    updateWalletIntelligence();
+    const filter = txFilter ? txFilter.value : "all";
+    const rows = loadedTransactions.filter(tx => {
+      if (filter === "sol") return Number(tx.solTransferInLamports || 0) > 0 || Number(tx.solTransferOutLamports || 0) > 0;
+      if (filter === "token") return Number(tx.tokenChangeCount || 0) > 0 || /token|SPL/i.test((tx.typeLabel || "") + " " + (tx.activityLabel || ""));
+      if (filter === "dust") return !!tx.dustFlag;
+      if (filter === "failed") return String(tx.status || "").toLowerCase() !== "success";
+      return true;
+    });
+    transactionList.replaceChildren();
+    if (!rows.length) {
+      const empty = document.createElement("div");
+      empty.className = "dash-muted";
+      empty.textContent = loadedTransactions.length ? "Tidak ada aktivitas untuk filter ini." : "Belum ada transaksi yang dimuat.";
+      transactionList.append(empty);
+      return;
+    }
+    rows.forEach(tx => {
+      const row = document.createElement("div");
+      row.className = "tx-row";
+      const main = document.createElement("div");
+      main.className = "tx-main";
+      const title = document.createElement("div");
+      title.className = "tx-title";
+      title.textContent = tx.typeLabel || (String(tx.status || "").toLowerCase() === "success" ? "Transaksi berhasil" : "Transaksi gagal");
+      const badge = document.createElement("div");
+      const success = String(tx.status || "").toLowerCase() === "success";
+      badge.className = "tx-status " + (success ? "ok" : "fail");
+      badge.textContent = success ? "SUCCESS" : "FAILED";
+      const meta = document.createElement("div");
+      meta.className = "tx-meta";
+      const timestamp = Number(tx.block_time || 0);
+      meta.textContent = (timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID") : "Waktu tidak tersedia") + " · " + (tx.activityLabel || "Aktivitas Solana");
+      const detail = document.createElement("div");
+      detail.className = "tx-meta";
+      const parts = [];
+      if (tx.directionLabel) parts.push(tx.directionLabel);
+      if (tx.amountLabel) parts.push(tx.amountLabel);
+      if (tx.dustFlag) parts.push("PERHATIAN: transfer sangat kecil (kemungkinan dust)");
+      if (tx.counterparty) parts.push("Lawan: " + tx.counterparty);
+      if (tx.solChange !== null && tx.solChange !== undefined && Number.isFinite(Number(tx.solChange))) {
+        const change = Number(tx.solChange);
+        parts.push((change > 0 ? "+" : "") + change.toFixed(9) + " SOL (bersih akun)");
+      }
+      if (tx.feeSol !== null && tx.feeSol !== undefined && Number.isFinite(Number(tx.feeSol))) {
+        parts.push((tx.walletPaidFee ? "Biaya jaringan (dibayar wallet)" : "Biaya jaringan transaksi (fee payer lain)") + ": " + Number(tx.feeSol).toFixed(9) + " SOL");
+      }
+      if (parts.length) detail.textContent = parts.join(" · ");
+      const link = document.createElement("a");
+      link.className = "tx-link";
+      link.href = "https://solscan.io/tx/" + encodeURIComponent(tx.tx_hash || "");
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Detail ↗";
+      main.append(title, badge, meta);
+      if (parts.length) main.append(detail);
+      row.append(main, link);
+      transactionList.append(row);
+    });
+  }
+
+  if (txFilter) txFilter.addEventListener("change", renderWalletIntelligence);
 
   loadMoreButton.addEventListener("click", () => {
     if (currentWalletAddress && transactionCursor) loadWalletDashboard(currentWalletAddress, true);
