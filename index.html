@@ -725,10 +725,61 @@
     }
   }
 
+  function normalizeTransaction(tx) {
+    const transfers = Array.isArray(tx.solTransfers) ? tx.solTransfers : [];
+    const tokenChanges = Array.isArray(tx.tokenChanges) ? tx.tokenChanges : [];
+    const inLamports = String(tx.solTransferInLamports ?? "0");
+    const outLamports = String(tx.solTransferOutLamports ?? "0");
+    const signature = tx.signature || tx.tx_hash || "";
+    const category = String(tx.category || tx.typeLabel || "ACTIVITY").toUpperCase();
+    const status = String(tx.status || "SUCCESS").toUpperCase();
+    const counterparty = tx.counterparty ||
+      (transfers[0] && transfers[0].address) || "";
+    const dust = Boolean(tx.isDust ?? tx.dustFlag);
+    const feeSol = tx.feeSOL ?? tx.feeSol;
+    const blockTime = tx.blockTime ?? tx.block_time ?? null;
+    const solChange = tx.solChange ?? null;
+    const tokenCount = Number(tx.tokenChangeCount ?? tokenChanges.length ?? 0);
+
+    let title = tx.typeLabel || category.replaceAll("_", " ");
+    if (category === "SOL_IN") title = "Transfer SOL masuk";
+    else if (category === "SOL_OUT") title = "Transfer SOL keluar";
+    else if (category === "TOKEN_ACTIVITY") title = "Aktivitas token SPL";
+    else if (category === "SWAP_OR_COMPLEX") title = "Aktivitas swap / kompleks";
+    else if (category === "FAILED") title = "Transaksi gagal";
+    else if (category === "DUST_OR_NO_NET_CHANGE") title = "Aktivitas sangat kecil / tanpa perubahan bersih";
+
+    const amountIn = Number(tx.solTransferIn ?? Number(inLamports) / 1e9);
+    const amountOut = Number(tx.solTransferOut ?? Number(outLamports) / 1e9);
+
+    return {
+      ...tx,
+      tx_hash: signature,
+      status,
+      category,
+      block_time: blockTime,
+      solTransferInLamports: inLamports,
+      solTransferOutLamports: outLamports,
+      solTransferIn: amountIn,
+      solTransferOut: amountOut,
+      tokenChangeCount: tokenCount,
+      dustFlag: dust,
+      feeSol,
+      solChange,
+      counterparty,
+      typeLabel: title,
+      activityLabel: tx.activityLabel || category.replaceAll("_", " "),
+      directionLabel: amountIn > 0 ? "Masuk" : (amountOut > 0 ? "Keluar" : ""),
+      amountLabel: amountIn > 0 ? amountIn.toFixed(9) + " SOL masuk" :
+        (amountOut > 0 ? amountOut.toFixed(9) + " SOL keluar" : ""),
+      walletPaidFee: Boolean(tx.walletPaidFee)
+    };
+  }
+
   function renderWalletSignals() {
     const rows = loadedTransactions;
-    const failed = rows.filter(tx => String(tx.status || "").toLowerCase() !== "success").length;
-    const dust = rows.filter(tx => !!tx.dustFlag).length;
+    const failed = rows.filter(tx => tx.status !== "SUCCESS").length;
+    const dust = rows.filter(tx => tx.dustFlag).length;
     const counts = new Map();
     rows.forEach(tx => {
       const key = String(tx.counterparty || "").trim();
@@ -749,7 +800,7 @@
     loadTokenPortfolio(address);
     explorerLink.href = SOLSCAN_ACCOUNT + encodeURIComponent(address);
     explorerLink.hidden = false;
-    activityStatus.textContent = appendTransactions ? "Memuat transaksi sebelumnya..." : "Memuat riwayat transaksi dari Solana RPC...";
+    activityStatus.textContent = appendTransactions ? "Memuat transaksi sebelumnya..." : "Memuat riwayat transaksi dari Solana...";
     refreshWalletButton.disabled = true;
     loadMoreButton.disabled = true;
 
@@ -781,39 +832,54 @@
         headers: {"accept": "application/json"}
       });
       const payload = await response.json().catch(() => ({}));
-      const readableError = (value) => {
-        if (typeof value === "string") return value;
-        if (value && typeof value.message === "string") return value.message;
-        if (value && typeof value.error === "string") return value.error;
-        try { return JSON.stringify(value); } catch (_) { return "Respons server tidak dikenal."; }
-      };
-      if (!response.ok) throw new Error(readableError(payload.error || payload) || ("Server API error " + response.status));
-      if (payload.success !== true || !Array.isArray(payload.data)) throw new Error(readableError(payload.error || payload) || "Format data transaksi tidak valid.");
+
+      if (!response.ok) {
+        const message = typeof payload.error === "string" ? payload.error :
+          (payload.error?.message || "Server API error " + response.status);
+        throw new Error(message);
+      }
+
+      // v2.4 returns `transactions` and `pagination.nextBefore`.
+      // Older endpoints may return `data` and `nextBefore`.
+      const rawRows = Array.isArray(payload.transactions) ? payload.transactions :
+        (Array.isArray(payload.data) ? payload.data : null);
+
+      if (payload.success !== true || !rawRows) {
+        throw new Error(typeof payload.error === "string" ? payload.error :
+          "Format respons API transaksi tidak valid.");
+      }
       if (currentWalletAddress !== address) return;
 
-      const rows = payload.data;
+      const rows = rawRows.map(normalizeTransaction);
       if (!appendTransactions) loadedTransactions = [];
       loadedTransactions = loadedTransactions.concat(rows);
       renderWalletIntelligence();
       renderWalletSignals();
+
       if (!rows.length && !appendTransactions) {
         activityStatus.textContent = "Belum ada transaksi yang ditemukan untuk wallet ini.";
       } else if (!rows.length) {
         activityStatus.textContent = "Tidak ada transaksi lebih lama.";
       } else {
-        activityStatus.textContent = "Menampilkan riwayat transaksi langsung dari Solana Mainnet RPC.";
+        const unavailable = Number(payload.summary?.unavailableDetails || 0);
+        activityStatus.textContent =
+          "Berhasil memuat " + rows.length + " transaksi. " +
+          (unavailable ? unavailable + " detail transaksi belum tersedia." :
+            "Data transaksi berhasil dibaca dari Solana.");
       }
-      transactionCursor = payload.nextBefore || null;
+
+      transactionCursor = payload.pagination?.nextBefore || payload.nextBefore || null;
       loadMoreButton.hidden = !transactionCursor || rows.length === 0;
     } catch (error) {
-      activityStatus.textContent = "Riwayat transaksi gagal dimuat: " + (error.message || "Server tidak merespons") + ". Coba Refresh beberapa saat lagi.";
+      activityStatus.textContent = "Gagal memuat riwayat transaksi: " +
+        (error.message || "Server tidak merespons") +
+        ". Periksa API lalu tekan Refresh.";
     } finally {
       refreshInProgress = false;
       refreshWalletButton.disabled = false;
       loadMoreButton.disabled = false;
     }
   }
-
 
   function formatLamportsForSummary(value) {
     try {
@@ -841,7 +907,7 @@
       if (filter === "sol") return Number(tx.solTransferInLamports || 0) > 0 || Number(tx.solTransferOutLamports || 0) > 0;
       if (filter === "token") return Number(tx.tokenChangeCount || 0) > 0 || /token|SPL/i.test((tx.typeLabel || "") + " " + (tx.activityLabel || ""));
       if (filter === "dust") return !!tx.dustFlag;
-      if (filter === "failed") return String(tx.status || "").toLowerCase() !== "success";
+      if (filter === "failed") return tx.status !== "SUCCESS";
       return true;
     });
     transactionList.replaceChildren();
@@ -852,6 +918,7 @@
       transactionList.append(empty);
       return;
     }
+
     rows.forEach(tx => {
       const row = document.createElement("div");
       row.className = "tx-row";
@@ -859,36 +926,44 @@
       main.className = "tx-main";
       const title = document.createElement("div");
       title.className = "tx-title";
-      title.textContent = tx.typeLabel || (String(tx.status || "").toLowerCase() === "success" ? "Transaksi berhasil" : "Transaksi gagal");
+      title.textContent = tx.typeLabel || "Aktivitas Solana";
+
       const badge = document.createElement("div");
-      const success = String(tx.status || "").toLowerCase() === "success";
+      const success = tx.status === "SUCCESS";
       badge.className = "tx-status " + (success ? "ok" : "fail");
       badge.textContent = success ? "SUCCESS" : "FAILED";
+
       const meta = document.createElement("div");
       meta.className = "tx-meta";
       const timestamp = Number(tx.block_time || 0);
-      meta.textContent = (timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID") : "Waktu tidak tersedia") + " · " + (tx.activityLabel || "Aktivitas Solana");
+      meta.textContent = (timestamp ? new Date(timestamp * 1000).toLocaleString("id-ID") : "Waktu tidak tersedia") +
+        " · " + (tx.activityLabel || "Aktivitas Solana");
+
       const detail = document.createElement("div");
       detail.className = "tx-meta";
       const parts = [];
       if (tx.directionLabel) parts.push(tx.directionLabel);
       if (tx.amountLabel) parts.push(tx.amountLabel);
-      if (tx.dustFlag) parts.push("PERHATIAN: transfer sangat kecil (kemungkinan dust)");
+      if (tx.dustFlag) parts.push("Transfer sangat kecil (dust)");
       if (tx.counterparty) parts.push("Lawan: " + tx.counterparty);
       if (tx.solChange !== null && tx.solChange !== undefined && Number.isFinite(Number(tx.solChange))) {
-        const change = Number(tx.solChange);
-        parts.push((change > 0 ? "+" : "") + change.toFixed(9) + " SOL (bersih akun)");
+        parts.push((Number(tx.solChange) > 0 ? "+" : "") + Number(tx.solChange).toFixed(9) + " SOL perubahan bersih akun");
       }
       if (tx.feeSol !== null && tx.feeSol !== undefined && Number.isFinite(Number(tx.feeSol))) {
-        parts.push((tx.walletPaidFee ? "Biaya jaringan (dibayar wallet)" : "Biaya jaringan transaksi (fee payer lain)") + ": " + Number(tx.feeSol).toFixed(9) + " SOL");
+        parts.push("Fee jaringan: " + Number(tx.feeSol).toFixed(9) + " SOL");
+      }
+      if (Number(tx.tokenChangeCount) > 0) {
+        parts.push("Perubahan token terdeteksi: " + tx.tokenChangeCount);
       }
       if (parts.length) detail.textContent = parts.join(" · ");
+
       const link = document.createElement("a");
       link.className = "tx-link";
       link.href = "https://solscan.io/tx/" + encodeURIComponent(tx.tx_hash || "");
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = "Detail ↗";
+
       main.append(title, badge, meta);
       if (parts.length) main.append(detail);
       row.append(main, link);
