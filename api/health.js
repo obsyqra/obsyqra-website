@@ -1,4 +1,4 @@
-// Safe deployment diagnostic for OBSYQRA v1.6.
+// OBSYQRA v1.7 deployment diagnostic.
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") {
@@ -7,9 +7,9 @@ module.exports = async function handler(req, res) {
   }
   return res.status(200).json({
     ok: true,
-    version: "1.6",
+    version: "1.7",
     transactionSource: "solana-mainnet-rpc",
-    transactionDetails: "getTransaction-jsonParsed",
+    analyzer: "parsed-sol-transfers-token-deltas",
     solscanApiKeyRequired: false,
     vercelEnvironment: process.env.VERCEL_ENV || "unknown",
     deploymentUrl: process.env.VERCEL_URL || null,
