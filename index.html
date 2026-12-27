@@ -613,13 +613,15 @@
           const parts = [];
           if (tx.directionLabel) parts.push(tx.directionLabel);
           if (tx.amountLabel) parts.push(tx.amountLabel);
+          if (tx.dustFlag) parts.push("PERHATIAN: transfer sangat kecil (kemungkinan dust)");
           if (tx.counterparty) parts.push("Lawan: " + tx.counterparty);
           if (tx.solChange !== null && tx.solChange !== undefined && Number.isFinite(Number(tx.solChange))) {
             const change = Number(tx.solChange);
-            parts.push((change > 0 ? "+" : "") + change.toFixed(6) + " SOL (bersih akun)");
+            parts.push((change > 0 ? "+" : "") + change.toFixed(9) + " SOL (bersih akun)");
           }
           if (tx.feeSol !== null && tx.feeSol !== undefined && Number.isFinite(Number(tx.feeSol))) {
-            parts.push("Biaya jaringan: " + Number(tx.feeSol).toFixed(6) + " SOL");
+            const feeLabel = tx.walletPaidFee ? "Biaya jaringan (dibayar wallet)" : "Biaya jaringan transaksi (fee payer lain)";
+            parts.push(feeLabel + ": " + Number(tx.feeSol).toFixed(9) + " SOL");
           }
           if (parts.length) detail.textContent = parts.join(" · ");
 
