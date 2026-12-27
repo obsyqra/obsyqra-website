@@ -1,66 +1,106 @@
-// OBSYQRA Wallet Dashboard v1.4
+// OBSYQRA Dashboard Wallet v1.5
 // Vercel route: /api/transactions
-// Required Environment Variable: SOLSCAN_API_KEY
-// Never expose the API key in browser code, GitHub, or chat.
+// Uses Solana Mainnet JSON-RPC getSignaturesForAddress.
+// No Solscan API key is required. Read-only endpoint; no signing or transfers.
+
+const RPC_ENDPOINTS = [
+  "https://api.mainnet-beta.solana.com",
+  "https://solana-rpc.publicnode.com",
+  "https://api.mainnet.solana.com"
+];
+
+async function rpcRequest(endpoint, method, params) {
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: "obsyqra-v1.5", method, params })
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error("RPC HTTP " + response.status);
+  }
+  if (payload.error) {
+    throw new Error(payload.error.message || "Solana RPC returned an error.");
+  }
+  if (!Object.prototype.hasOwnProperty.call(payload, "result")) {
+    throw new Error("Respons Solana RPC tidak valid.");
+  }
+  return payload.result;
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
+
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
-    return res.status(405).json({ success: false, error: "Method not allowed." });
-  }
-
-  const apiKey = process.env.SOLSCAN_API_KEY;
-  if (!apiKey || !String(apiKey).trim()) {
-    return res.status(500).json({
+    return res.status(405).json({
       success: false,
-      code: "SOLSCAN_KEY_MISSING",
-      error: "Runtime Vercel belum menerima SOLSCAN_API_KEY. Periksa project yang melayani domain, Environment Production, lalu buat deployment baru."
+      code: "METHOD_NOT_ALLOWED",
+      error: "Method not allowed."
     });
   }
 
   const address = String((req.query && req.query.address) || "");
   const requestedLimit = Number((req.query && req.query.limit) || 10);
-  const limit = Math.min(40, Math.max(10, Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 10));
+  const limit = Math.min(100, Math.max(1, Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 10));
   const before = String((req.query && req.query.before) || "");
 
+  // Basic Base58 character/length validation. RPC performs final public-key validation.
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) {
-    return res.status(400).json({ success: false, code: "INVALID_ADDRESS", error: "Alamat wallet Solana tidak valid. Sertakan parameter address." });
-  }
-  if (before && !/^[1-9A-HJ-NP-Za-km-z]{32,100}$/.test(before)) {
-    return res.status(400).json({ success: false, code: "INVALID_CURSOR", error: "Cursor transaksi tidak valid." });
-  }
-
-  const params = new URLSearchParams({ address, limit: String(limit) });
-  if (before) params.set("before", before);
-
-  try {
-    const upstream = await fetch("https://pro-api.solscan.io/v2.0/account/transactions?" + params.toString(), {
-      method: "GET",
-      cache: "no-store",
-      headers: { "accept": "application/json", "token": String(apiKey).trim() }
+    return res.status(400).json({
+      success: false,
+      code: "INVALID_ADDRESS",
+      error: "Alamat wallet Solana tidak valid."
     });
-    const body = await upstream.json().catch(() => ({}));
+  }
 
-    if (!upstream.ok || body.success === false) {
-      const message = (body && body.errors && body.errors.message) ||
-        (body && body.error && body.error.message) ||
-        (body && body.message) || "Solscan tidak mengembalikan data transaksi.";
-      const status = upstream.status || 502;
-      return res.status(status >= 400 && status < 600 ? status : 502).json({
-        success: false,
-        code: status === 401 || status === 403 ? "SOLSCAN_AUTH_ERROR" : status === 429 ? "SOLSCAN_RATE_LIMIT" : "SOLSCAN_API_ERROR",
-        error: String(message)
+  if (before && !/^[1-9A-HJ-NP-Za-km-z]{80,100}$/.test(before)) {
+    return res.status(400).json({
+      success: false,
+      code: "INVALID_CURSOR",
+      error: "Cursor transaksi tidak valid."
+    });
+  }
+
+  const config = { limit, commitment: "confirmed" };
+  if (before) config.before = before;
+
+  const errors = [];
+  for (const endpoint of RPC_ENDPOINTS) {
+    try {
+      const signatures = await rpcRequest(endpoint, "getSignaturesForAddress", [address, config]);
+      if (!Array.isArray(signatures)) {
+        throw new Error("Format daftar transaksi RPC tidak valid.");
+      }
+
+      const data = signatures.map((item) => ({
+        tx_hash: item.signature,
+        block_time: item.blockTime || null,
+        status: item.err === null ? "success" : "failed",
+        confirmation_status: item.confirmationStatus || "confirmed",
+        memo: item.memo || null,
+        slot: item.slot || null
+      }));
+
+      const nextBefore = signatures.length === limit && signatures.length
+        ? signatures[signatures.length - 1].signature
+        : null;
+
+      return res.status(200).json({
+        success: true,
+        source: "solana-mainnet-rpc",
+        data,
+        nextBefore
       });
+    } catch (error) {
+      errors.push(String(error && error.message ? error.message : "RPC gagal"));
     }
-
-    const data = Array.isArray(body.data) ? body.data : [];
-    const last = data.length ? data[data.length - 1] : null;
-    return res.status(200).json({
-      success: true,
-      data,
-      nextBefore: data.length >= limit && last && last.tx_hash ? last.tx_hash : null
-    });
-  } catch (error) {
-    return res.status(502).json({ success: false, code: "SOLSCAN_NETWORK_ERROR", error: "Backend tidak dapat menghubungi Solscan." });
   }
+
+  return res.status(502).json({
+    success: false,
+    code: "SOLANA_RPC_UNAVAILABLE",
+    error: "Semua endpoint Solana RPC sedang gagal atau membatasi permintaan. Coba Refresh beberapa saat lagi."
+  });
 };
