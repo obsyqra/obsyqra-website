@@ -1,4 +1,4 @@
-// OBSYQRA v1.7 deployment diagnostic.
+// OBSYQRA v1.8 deployment diagnostic.
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") {
@@ -7,9 +7,10 @@ module.exports = async function handler(req, res) {
   }
   return res.status(200).json({
     ok: true,
-    version: "1.7",
+    version: "1.8",
     transactionSource: "solana-mainnet-rpc",
-    analyzer: "parsed-sol-transfers-token-deltas",
+    analyzer: "lamport-precision-fee-payer-dust-detection",
+    dustThresholdSol: 0.00001,
     solscanApiKeyRequired: false,
     vercelEnvironment: process.env.VERCEL_ENV || "unknown",
     deploymentUrl: process.env.VERCEL_URL || null,
