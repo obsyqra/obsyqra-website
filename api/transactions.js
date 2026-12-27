@@ -14,7 +14,7 @@ async function rpcRequest(endpoint, method, params) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json", "accept": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: "obsyqra-v1.8", method, params })
+    body: JSON.stringify({ jsonrpc: "2.0", id: "obsyqra-v1.9", method, params })
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error("RPC HTTP " + response.status);
@@ -131,7 +131,10 @@ function enrichTransaction(signatureInfo, tx, walletAddress) {
     dustFlag: false,
     solChange: null,
     feeSol: null,
-    walletPaidFee: false
+    walletPaidFee: false,
+    solTransferInLamports: "0",
+    solTransferOutLamports: "0",
+    tokenChangeCount: 0
   };
 
   if (!tx || !tx.meta || !tx.transaction || !tx.transaction.message) {
@@ -160,6 +163,9 @@ function enrichTransaction(signatureInfo, tx, walletAddress) {
   const instructions = parsedInstructions(tx);
   const solTransfers = analyzeSolTransfers(instructions, walletAddress);
   const tokenChanges = analyzeTokenChanges(meta, walletAddress);
+  result.tokenChangeCount = tokenChanges.length;
+  result.solTransferInLamports = solTransfers.filter(x => x.direction === "in").reduce((sum, x) => sum + BigInt(x.lamports), 0n).toString();
+  result.solTransferOutLamports = solTransfers.filter(x => x.direction === "out").reduce((sum, x) => sum + BigInt(x.lamports), 0n).toString();
   const logs = Array.isArray(meta.logMessages) ? meta.logMessages.join(" ") : "";
   const allProgramIds = instructions.map(ix => ix && ix.programId || "").join(" ");
 
@@ -256,8 +262,8 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       success: true,
       source: "solana-mainnet-rpc",
-      analyzerVersion: "1.8",
-      detailLevel: "lamport-precision-fee-payer-dust-detection",
+      analyzerVersion: "1.9",
+      detailLevel: "wallet-intelligence-sol-transfer-summary-token-activity-dust-filter",
       dustThresholdSol: DUST_THRESHOLD_LAMPORTS / LAMPORTS_PER_SOL,
       data: output,
       nextBefore: signatures.length === limit && last ? last.signature : null
