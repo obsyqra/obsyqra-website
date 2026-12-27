@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050817">
   <meta name="description" content="OBSYQRA Wallet Intelligence v2.5 — dashboard read-only Solana.">
-  <title>OBSYQRA Wallet Intelligence v2.1</title>
+  <title>OBSYQRA Wallet Intelligence v2.7</title>
   <style>
     :root{
       --bg:#050817;--panel:#0b1430;--panel2:#0d1b39;--line:#20365d;
@@ -388,8 +388,11 @@
         <div class="signal-tile"><span class="dash-muted">Transaksi gagal dimuat</span><strong id="signalFailed">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Transaksi dust</span><strong id="signalDust">—</strong></div>
         <div class="signal-tile"><span class="dash-muted">Lawan transaksi berulang</span><strong id="signalRepeat">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Pengirim dust berulang</span><strong id="signalDustRepeat">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Aktivitas token masuk</span><strong id="signalTokenIn">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Status pemeriksaan</span><strong id="signalRiskStatus">—</strong></div>
       </div>
-      <p class="portfolio-note">Indikator ini hanya merangkum transaksi yang sedang dimuat. Pola berulang atau transfer kecil bukan bukti penipuan; periksa detail transaksi sebelum mengambil kesimpulan.</p>
+      <p class="portfolio-note">Threat Intelligence hanya menandai pola yang perlu diperiksa dari transaksi yang sedang dimuat. Transfer mikro berulang atau token masuk tidak otomatis berarti penipuan. Periksa mint address, pengirim, dan detail transaksi di Solscan sebelum mengambil kesimpulan.</p>
     </div>
     <div class="card activity-card">
       <div class="activity-head">
@@ -482,6 +485,9 @@
   const signalFailed = document.getElementById("signalFailed");
   const signalDust = document.getElementById("signalDust");
   const signalRepeat = document.getElementById("signalRepeat");
+  const signalDustRepeat = document.getElementById("signalDustRepeat");
+  const signalTokenIn = document.getElementById("signalTokenIn");
+  const signalRiskStatus = document.getElementById("signalRiskStatus");
   let transactionCursor = null;
   let currentSolBalance = null;
   let currentSolPrice = null;
@@ -608,6 +614,9 @@
     signalFailed.textContent = "—";
     signalDust.textContent = "—";
     signalRepeat.textContent = "—";
+    signalDustRepeat.textContent = "—";
+    signalTokenIn.textContent = "—";
+    signalRiskStatus.textContent = "—";
     transactionList.replaceChildren();
     transactionCursor = null;
     loadMoreButton.hidden = true;
@@ -753,16 +762,34 @@
   function renderWalletSignals() {
     const rows = loadedTransactions;
     const failed = rows.filter(tx => String(tx.status || "").toLowerCase() !== "success").length;
-    const dust = rows.filter(tx => !!tx.dustFlag).length;
+    const dustRows = rows.filter(tx => !!tx.dustFlag);
+    const dust = dustRows.length;
     const counts = new Map();
+    const dustCounts = new Map();
+    let tokenInbound = 0;
+
     rows.forEach(tx => {
       const key = String(tx.counterparty || "").trim();
       if (key) counts.set(key, (counts.get(key) || 0) + 1);
+      if (tx.dustFlag && key) {
+        dustCounts.set(key, (dustCounts.get(key) || 0) + 1);
+      }
+      const changes = Array.isArray(tx.tokenChanges) ? tx.tokenChanges : [];
+      if (changes.some(change => String(change.direction || "").toUpperCase() === "IN")) {
+        tokenInbound += 1;
+      }
     });
+
     const repeated = Array.from(counts.values()).filter(count => count > 1).length;
+    const repeatedDustSenders = Array.from(dustCounts.values()).filter(count => count > 1).length;
+    const needsReview = repeatedDustSenders > 0 || tokenInbound > 0 || failed > 0;
+
     signalFailed.textContent = String(failed);
     signalDust.textContent = String(dust);
     signalRepeat.textContent = String(repeated);
+    signalDustRepeat.textContent = String(repeatedDustSenders);
+    signalTokenIn.textContent = String(tokenInbound);
+    signalRiskStatus.textContent = rows.length ? (needsReview ? "Perlu ditinjau" : "Tidak ada pola") : "—";
   }
 
   async function loadWalletDashboard(address, appendTransactions = false) {
@@ -933,7 +960,7 @@
       const parts = [];
       if (tx.directionLabel) parts.push(tx.directionLabel);
       if (tx.amountLabel) parts.push(tx.amountLabel);
-      if (tx.dustFlag) parts.push("PERHATIAN: transfer sangat kecil (kemungkinan dust)");
+      if (tx.dustFlag) parts.push("PERHATIAN: transfer sangat kecil (dust); periksa jika pengirim berulang");
       if (tx.counterparty) parts.push("Lawan: " + tx.counterparty);
       if (tx.solChange !== null && tx.solChange !== undefined && Number.isFinite(Number(tx.solChange))) {
         const change = Number(tx.solChange);
