@@ -626,78 +626,100 @@
 
   async function loadTokenPortfolio(address) {
     if (!address) return;
-    tokenPortfolioStatus.textContent = "Membaca akun token SPL dari Solana Mainnet...";
+    tokenPortfolioStatus.textContent = "Membaca token SPL melalui server OBSYQRA...";
     tokenPortfolioList.replaceChildren();
     refreshTokensButton.disabled = true;
-    try {
-      const responses = await Promise.all(TOKEN_PROGRAMS.map(programId =>
-        rpcCall("getTokenAccountsByOwner", [
-          address,
-          {programId},
-          {encoding: "jsonParsed", commitment: "confirmed"}
-        ])
-      ));
-      if (currentWalletAddress !== address) return;
 
-      const balances = new Map();
-      for (const response of responses) {
-        const accounts = response && Array.isArray(response.value) ? response.value : [];
-        for (const account of accounts) {
-          const parsed = account && account.account && account.account.data &&
-            account.account.data.parsed && account.account.data.parsed.info;
-          if (!parsed || !parsed.mint || !parsed.tokenAmount) continue;
-          const amountRaw = String(parsed.tokenAmount.amount || "0");
-          let raw;
-          try { raw = BigInt(amountRaw); } catch (_) { continue; }
-          if (raw <= 0n) continue;
-          const decimals = Number(parsed.tokenAmount.decimals || 0);
-          const existing = balances.get(parsed.mint) || {mint: parsed.mint, raw: 0n, decimals};
-          existing.raw += raw;
-          existing.decimals = decimals;
-          balances.set(parsed.mint, existing);
+    try {
+      const response = await fetch(
+        "/api/wallet?address=" + encodeURIComponent(address),
+        {
+          method: "GET",
+          headers: { "accept": "application/json" },
+          cache: "no-store"
         }
+      );
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload.success !== true || !Array.isArray(payload.data)) {
+        const message = typeof payload.error === "string"
+          ? payload.error
+          : "Server wallet API tidak memberikan data yang valid.";
+        throw new Error(message);
       }
 
-      const tokens = Array.from(balances.values()).sort((a,b) => a.mint.localeCompare(b.mint));
+      if (currentWalletAddress !== address) return;
+
+      const tokens = payload.data
+        .map(token => {
+          let raw;
+          try {
+            raw = BigInt(String(token.amountRaw || "0"));
+          } catch (_) {
+            return null;
+          }
+          return {
+            mint: String(token.mint || ""),
+            raw,
+            decimals: Math.max(0, Math.min(30, Number(token.decimals) || 0))
+          };
+        })
+        .filter(token => token && token.mint && token.raw > 0n)
+        .sort((a, b) => a.mint.localeCompare(b.mint));
+
       if (!tokens.length) {
-        tokenPortfolioStatus.textContent = "Tidak ditemukan saldo token SPL positif pada wallet ini.";
+        tokenPortfolioStatus.textContent =
+          "Tidak ditemukan saldo token SPL positif pada wallet ini.";
         return;
       }
 
       tokens.forEach(token => {
-        const divisor = 10n ** BigInt(Math.max(0, token.decimals));
+        const divisor = 10n ** BigInt(token.decimals);
         const whole = token.raw / divisor;
         const remainder = token.raw % divisor;
         const fraction = token.decimals
           ? remainder.toString().padStart(token.decimals, "0").replace(/0+$/, "")
           : "";
         const amount = whole.toString() + (fraction ? "." + fraction : "");
+
         const row = document.createElement("article");
         row.className = "token-row";
+
         const top = document.createElement("div");
         top.className = "token-row-top";
+
         const name = document.createElement("div");
         name.className = "token-name";
         name.textContent = "Token SPL";
+
         const value = document.createElement("div");
         value.className = "token-amount";
         value.textContent = amount;
+
         top.append(name, value);
+
         const mint = document.createElement("div");
         mint.className = "token-mint";
         mint.textContent = "Mint: " + shortMint(token.mint);
+
         const link = document.createElement("a");
         link.className = "tx-link";
         link.href = "https://solscan.io/token/" + encodeURIComponent(token.mint);
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         link.textContent = "Lihat token ↗";
+
         row.append(top, mint, link);
         tokenPortfolioList.append(row);
       });
-      tokenPortfolioStatus.textContent = tokens.length + " token dengan saldo positif ditemukan.";
+
+      tokenPortfolioStatus.textContent =
+        tokens.length + " token dengan saldo positif ditemukan melalui Helius.";
     } catch (error) {
-      tokenPortfolioStatus.textContent = "Token portfolio gagal dimuat: " + (error.message || "RPC tidak merespons");
+      tokenPortfolioStatus.textContent =
+        "Token portfolio gagal dimuat: " +
+        (error.message || "Server tidak merespons") +
+        ". Periksa konfigurasi Helius di Vercel lalu coba Refresh Token.";
     } finally {
       refreshTokensButton.disabled = false;
     }
