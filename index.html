@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050817">
-  <meta name="description" content="OBSYQRA Wallet Intelligence v2.0 — dashboard read-only Solana.">
-  <title>OBSYQRA Wallet Intelligence v2.0</title>
+  <meta name="description" content="OBSYQRA Wallet Intelligence v2.1 — dashboard read-only Solana.">
+  <title>OBSYQRA Wallet Intelligence v2.1</title>
   <style>
     :root{
       --bg:#050817;--panel:#0b1430;--panel2:#0d1b39;--line:#20365d;
@@ -120,6 +120,18 @@
     .tx-status.ok{color:#45e8a8}.tx-status.fail{color:#ff7d9b}
 
     .stat-value{font-size:23px;font-weight:850;margin:12px 0 2px}
+
+    .portfolio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+    .token-row{padding:16px;border:1px solid var(--line);border-radius:14px;background:rgba(7,15,36,.7);min-width:0}
+    .token-row-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+    .token-name{font-weight:850;overflow-wrap:anywhere}
+    .token-amount{font-size:18px;font-weight:900;color:var(--cyan);overflow-wrap:anywhere}
+    .token-mint{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:5px}
+    .portfolio-note{font-size:13px;color:var(--muted);margin-top:14px}
+    .signal-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+    .signal-tile{padding:15px;border:1px solid var(--line);border-radius:14px;background:rgba(7,15,36,.65)}
+    .signal-tile strong{display:block;color:var(--cyan);font-size:20px;margin-top:5px}
+    @media(max-width:680px){.portfolio-grid{grid-template-columns:1fr}.signal-grid{grid-template-columns:1fr}}
     .activity-card{margin-top:18px}
     .activity-head{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
     .activity-head h3{font-size:22px;margin:4px 0 0}
@@ -355,6 +367,30 @@
         <div class="dash-muted" id="dashboardWalletHint">Belum ada wallet aktif.</div>
       </article>
     </div>
+
+    <div class="card" id="tokenPortfolioCard" style="margin-top:18px">
+      <div class="activity-head">
+        <div>
+          <div class="kicker">Wallet assets</div>
+          <h3>Token Portfolio</h3>
+        </div>
+        <button class="btn btn-outline refresh-btn" id="refreshTokens" type="button">↻ Refresh Token</button>
+      </div>
+      <div id="tokenPortfolioStatus" class="dash-muted">Hubungkan wallet untuk membaca token SPL.</div>
+      <div id="tokenPortfolioList" class="portfolio-grid"></div>
+      <p class="portfolio-note">Data token dibaca langsung dari akun token Solana. Nama/simbol token dan harga pasar mungkin tidak tersedia tanpa metadata dan sumber harga terverifikasi. Saldo yang tampil bukan rekomendasi investasi.</p>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <div class="kicker">Wallet intelligence</div>
+      <h3>Ringkasan Aktivitas</h3>
+      <div class="signal-grid">
+        <div class="signal-tile"><span class="dash-muted">Transaksi gagal dimuat</span><strong id="signalFailed">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Transaksi dust</span><strong id="signalDust">—</strong></div>
+        <div class="signal-tile"><span class="dash-muted">Lawan transaksi berulang</span><strong id="signalRepeat">—</strong></div>
+      </div>
+      <p class="portfolio-note">Indikator ini hanya merangkum transaksi yang sedang dimuat. Pola berulang atau transfer kecil bukan bukti penipuan; periksa detail transaksi sebelum mengambil kesimpulan.</p>
+    </div>
     <div class="card activity-card">
       <div class="activity-head">
         <div>
@@ -440,6 +476,12 @@
   const solUsdValue = document.getElementById("solUsdValue");
   const solPriceUpdated = document.getElementById("solPriceUpdated");
   const loadMoreButton = document.getElementById("loadMoreTransactions");
+  const tokenPortfolioStatus = document.getElementById("tokenPortfolioStatus");
+  const tokenPortfolioList = document.getElementById("tokenPortfolioList");
+  const refreshTokensButton = document.getElementById("refreshTokens");
+  const signalFailed = document.getElementById("signalFailed");
+  const signalDust = document.getElementById("signalDust");
+  const signalRepeat = document.getElementById("signalRepeat");
   let transactionCursor = null;
   let currentSolBalance = null;
   let currentSolPrice = null;
@@ -561,10 +603,119 @@
     dashboardWalletStatus.textContent = "Not connected";
     dashboardWalletHint.textContent = "Belum ada wallet aktif.";
     activityStatus.textContent = "Hubungkan wallet untuk memuat aktivitas publik.";
+    tokenPortfolioStatus.textContent = "Hubungkan wallet untuk membaca token SPL.";
+    tokenPortfolioList.replaceChildren();
+    signalFailed.textContent = "—";
+    signalDust.textContent = "—";
+    signalRepeat.textContent = "—";
     transactionList.replaceChildren();
     transactionCursor = null;
     loadMoreButton.hidden = true;
     explorerLink.hidden = true;
+  }
+
+
+  const TOKEN_PROGRAMS = [
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+  ];
+
+  function shortMint(mint) {
+    return mint && mint.length > 18 ? mint.slice(0, 8) + "..." + mint.slice(-8) : (mint || "Mint tidak tersedia");
+  }
+
+  async function loadTokenPortfolio(address) {
+    if (!address) return;
+    tokenPortfolioStatus.textContent = "Membaca akun token SPL dari Solana Mainnet...";
+    tokenPortfolioList.replaceChildren();
+    refreshTokensButton.disabled = true;
+    try {
+      const responses = await Promise.all(TOKEN_PROGRAMS.map(programId =>
+        rpcCall("getTokenAccountsByOwner", [
+          address,
+          {programId},
+          {encoding: "jsonParsed", commitment: "confirmed"}
+        ])
+      ));
+      if (currentWalletAddress !== address) return;
+
+      const balances = new Map();
+      for (const response of responses) {
+        const accounts = response && Array.isArray(response.value) ? response.value : [];
+        for (const account of accounts) {
+          const parsed = account && account.account && account.account.data &&
+            account.account.data.parsed && account.account.data.parsed.info;
+          if (!parsed || !parsed.mint || !parsed.tokenAmount) continue;
+          const amountRaw = String(parsed.tokenAmount.amount || "0");
+          let raw;
+          try { raw = BigInt(amountRaw); } catch (_) { continue; }
+          if (raw <= 0n) continue;
+          const decimals = Number(parsed.tokenAmount.decimals || 0);
+          const existing = balances.get(parsed.mint) || {mint: parsed.mint, raw: 0n, decimals};
+          existing.raw += raw;
+          existing.decimals = decimals;
+          balances.set(parsed.mint, existing);
+        }
+      }
+
+      const tokens = Array.from(balances.values()).sort((a,b) => a.mint.localeCompare(b.mint));
+      if (!tokens.length) {
+        tokenPortfolioStatus.textContent = "Tidak ditemukan saldo token SPL positif pada wallet ini.";
+        return;
+      }
+
+      tokens.forEach(token => {
+        const divisor = 10n ** BigInt(Math.max(0, token.decimals));
+        const whole = token.raw / divisor;
+        const remainder = token.raw % divisor;
+        const fraction = token.decimals
+          ? remainder.toString().padStart(token.decimals, "0").replace(/0+$/, "")
+          : "";
+        const amount = whole.toString() + (fraction ? "." + fraction : "");
+        const row = document.createElement("article");
+        row.className = "token-row";
+        const top = document.createElement("div");
+        top.className = "token-row-top";
+        const name = document.createElement("div");
+        name.className = "token-name";
+        name.textContent = "Token SPL";
+        const value = document.createElement("div");
+        value.className = "token-amount";
+        value.textContent = amount;
+        top.append(name, value);
+        const mint = document.createElement("div");
+        mint.className = "token-mint";
+        mint.textContent = "Mint: " + shortMint(token.mint);
+        const link = document.createElement("a");
+        link.className = "tx-link";
+        link.href = "https://solscan.io/token/" + encodeURIComponent(token.mint);
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Lihat token ↗";
+        row.append(top, mint, link);
+        tokenPortfolioList.append(row);
+      });
+      tokenPortfolioStatus.textContent = tokens.length + " token dengan saldo positif ditemukan.";
+    } catch (error) {
+      tokenPortfolioStatus.textContent = "Token portfolio gagal dimuat: " + (error.message || "RPC tidak merespons");
+    } finally {
+      refreshTokensButton.disabled = false;
+    }
+  }
+
+  function renderWalletSignals() {
+    const rows = loadedTransactions;
+    const failed = rows.filter(tx => String(tx.status || "").toLowerCase() !== "success").length;
+    const dust = rows.filter(tx => !!tx.dustFlag).length;
+    const counts = new Map();
+    rows.forEach(tx => {
+      const key = String(tx.counterparty || "").trim();
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    const repeated = Array.from(counts.values()).filter(count => count > 1).length;
+    signalFailed.textContent = String(failed);
+    signalDust.textContent = String(dust);
+    signalRepeat.textContent = String(repeated);
   }
 
   async function loadWalletDashboard(address, appendTransactions = false) {
@@ -573,6 +724,7 @@
     currentWalletAddress = address;
     dashboardWalletStatus.textContent = "Connected";
     dashboardWalletHint.textContent = shortenAddress(address);
+    loadTokenPortfolio(address);
     explorerLink.href = SOLSCAN_ACCOUNT + encodeURIComponent(address);
     explorerLink.hidden = false;
     activityStatus.textContent = appendTransactions ? "Memuat transaksi sebelumnya..." : "Memuat riwayat transaksi dari Solana RPC...";
@@ -621,6 +773,7 @@
       if (!appendTransactions) loadedTransactions = [];
       loadedTransactions = loadedTransactions.concat(rows);
       renderWalletIntelligence();
+      renderWalletSignals();
       if (!rows.length && !appendTransactions) {
         activityStatus.textContent = "Belum ada transaksi yang ditemukan untuk wallet ini.";
       } else if (!rows.length) {
@@ -722,6 +875,10 @@
   }
 
   if (txFilter) txFilter.addEventListener("change", renderWalletIntelligence);
+  refreshTokensButton.addEventListener("click", () => {
+    if (currentWalletAddress) loadTokenPortfolio(currentWalletAddress);
+    else tokenPortfolioStatus.textContent = "Hubungkan Phantom terlebih dahulu.";
+  });
 
   loadMoreButton.addEventListener("click", () => {
     if (currentWalletAddress && transactionCursor) loadWalletDashboard(currentWalletAddress, true);
