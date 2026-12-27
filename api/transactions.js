@@ -1,6 +1,5 @@
-// OBSYQRA Dashboard Wallet v1.7 — Smart Transaction Analyzer
-// Vercel route: /api/transactions
-// Read-only Solana Mainnet RPC. No signing, swaps, transfers, or private-key handling.
+// OBSYQRA Dashboard Wallet v1.8 — Precision & Fee-Payer Analyzer
+// Read-only Solana Mainnet RPC. No signing, transfer, swap, or key handling.
 
 const RPC_ENDPOINTS = [
   "https://api.mainnet.solana.com",
@@ -8,11 +7,14 @@ const RPC_ENDPOINTS = [
   "https://api.mainnet-beta.solana.com"
 ];
 
+const LAMPORTS_PER_SOL = 1_000_000_000;
+const DUST_THRESHOLD_LAMPORTS = 10_000; // 0.00001 SOL; informational warning only.
+
 async function rpcRequest(endpoint, method, params) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json", "accept": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: "obsyqra-v1.7", method, params })
+    body: JSON.stringify({ jsonrpc: "2.0", id: "obsyqra-v1.8", method, params })
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error("RPC HTTP " + response.status);
@@ -44,6 +46,13 @@ function shortAddress(value) {
   return value && value.length > 12 ? value.slice(0, 5) + "..." + value.slice(-5) : (value || "");
 }
 
+function formatLamports(lamports) {
+  const n = BigInt(String(lamports));
+  const whole = n / BigInt(LAMPORTS_PER_SOL);
+  const fraction = (n % BigInt(LAMPORTS_PER_SOL)).toString().padStart(9, "0").replace(/0+$/, "");
+  return fraction ? whole.toString() + "." + fraction : whole.toString();
+}
+
 function parsedInstructions(tx) {
   const message = tx && tx.transaction && tx.transaction.message;
   const outer = message && Array.isArray(message.instructions) ? message.instructions : [];
@@ -58,14 +67,14 @@ function analyzeSolTransfers(instructions, walletAddress) {
     if (!parsed || !parsed.info) continue;
     const type = String(parsed.type || "").toLowerCase();
     const info = parsed.info;
-    if (type === "transfer" && info.source && info.destination && info.lamports !== undefined) {
-      const lamports = Number(info.lamports);
-      if (!Number.isFinite(lamports) || lamports <= 0) continue;
-      if (info.source === walletAddress) {
-        transfers.push({ direction: "out", amount: lamports / 1e9, counterparty: info.destination });
-      } else if (info.destination === walletAddress) {
-        transfers.push({ direction: "in", amount: lamports / 1e9, counterparty: info.source });
-      }
+    if (type !== "transfer" || !info.source || !info.destination || info.lamports === undefined) continue;
+    let lamports;
+    try { lamports = BigInt(String(info.lamports)); } catch (_) { continue; }
+    if (lamports <= 0n) continue;
+    if (info.source === walletAddress) {
+      transfers.push({ direction: "out", lamports: lamports.toString(), counterparty: info.destination });
+    } else if (info.destination === walletAddress) {
+      transfers.push({ direction: "in", lamports: lamports.toString(), counterparty: info.source });
     }
   }
   return transfers;
@@ -78,17 +87,33 @@ function analyzeTokenChanges(meta, walletAddress) {
   for (const item of pre) {
     if (item.owner !== walletAddress) continue;
     const key = String(item.accountIndex) + ":" + String(item.mint);
-    byKey.set(key, { mint: item.mint, decimals: Number(item.uiTokenAmount && item.uiTokenAmount.decimals || 0),
-      pre: Number(item.uiTokenAmount && item.uiTokenAmount.uiAmountString || 0), post: 0 });
+    byKey.set(key, {
+      mint: item.mint,
+      pre: BigInt(String(item.uiTokenAmount && item.uiTokenAmount.amount || "0")),
+      post: 0n,
+      decimals: Number(item.uiTokenAmount && item.uiTokenAmount.decimals || 0)
+    });
   }
   for (const item of post) {
     if (item.owner !== walletAddress) continue;
     const key = String(item.accountIndex) + ":" + String(item.mint);
-    const existing = byKey.get(key) || { mint: item.mint, decimals: Number(item.uiTokenAmount && item.uiTokenAmount.decimals || 0), pre: 0, post: 0 };
-    existing.post = Number(item.uiTokenAmount && item.uiTokenAmount.uiAmountString || 0);
-    byKey.set(key, existing);
+    const current = byKey.get(key) || {
+      mint: item.mint, pre: 0n, post: 0n,
+      decimals: Number(item.uiTokenAmount && item.uiTokenAmount.decimals || 0)
+    };
+    current.post = BigInt(String(item.uiTokenAmount && item.uiTokenAmount.amount || "0"));
+    byKey.set(key, current);
   }
-  return Array.from(byKey.values()).map(x => ({ mint: x.mint, delta: x.post - x.pre })).filter(x => Math.abs(x.delta) > 0);
+  return Array.from(byKey.values()).map(item => {
+    const delta = item.post - item.pre;
+    const divisor = 10n ** BigInt(Math.max(0, item.decimals));
+    const whole = delta / divisor;
+    const remainder = (delta < 0n ? -delta : delta) % divisor;
+    const decimalsText = item.decimals ? remainder.toString().padStart(item.decimals, "0").replace(/0+$/, "") : "";
+    const sign = delta < 0n ? "-" : "+";
+    const amount = sign + whole.toString().replace("-", "") + (decimalsText ? "." + decimalsText : "");
+    return { mint: item.mint, deltaRaw: delta.toString(), amount, positive: delta > 0n };
+  }).filter(item => item.deltaRaw !== "0");
 }
 
 function enrichTransaction(signatureInfo, tx, walletAddress) {
@@ -103,8 +128,10 @@ function enrichTransaction(signatureInfo, tx, walletAddress) {
     directionLabel: "",
     amountLabel: "",
     counterparty: "",
+    dustFlag: false,
     solChange: null,
-    feeSol: null
+    feeSol: null,
+    walletPaidFee: false
   };
 
   if (!tx || !tx.meta || !tx.transaction || !tx.transaction.message) {
@@ -116,13 +143,19 @@ function enrichTransaction(signatureInfo, tx, walletAddress) {
   const message = tx.transaction.message;
   const keys = Array.isArray(message.accountKeys) ? message.accountKeys.map(keyString) : [];
   const walletIndex = keys.indexOf(walletAddress);
-  const pre = meta.preBalances || [];
-  const post = meta.postBalances || [];
 
-  if (walletIndex >= 0 && Number.isFinite(Number(pre[walletIndex])) && Number.isFinite(Number(post[walletIndex]))) {
-    result.solChange = (Number(post[walletIndex]) - Number(pre[walletIndex])) / 1e9;
+  if (walletIndex >= 0 && Number.isFinite(Number(meta.preBalances && meta.preBalances[walletIndex])) &&
+      Number.isFinite(Number(meta.postBalances && meta.postBalances[walletIndex]))) {
+    const deltaLamports = BigInt(String(meta.postBalances[walletIndex])) - BigInt(String(meta.preBalances[walletIndex]));
+    result.solChange = Number(deltaLamports) / LAMPORTS_PER_SOL;
   }
-  if (Number.isFinite(Number(meta.fee))) result.feeSol = Number(meta.fee) / 1e9;
+
+  if (Number.isFinite(Number(meta.fee))) {
+    result.feeSol = Number(meta.fee) / LAMPORTS_PER_SOL;
+  }
+
+  // In Solana legacy and versioned messages, account key index 0 is the fee payer.
+  result.walletPaidFee = keys.length > 0 && keys[0] === walletAddress;
 
   const instructions = parsedInstructions(tx);
   const solTransfers = analyzeSolTransfers(instructions, walletAddress);
@@ -132,17 +165,28 @@ function enrichTransaction(signatureInfo, tx, walletAddress) {
 
   if (solTransfers.length === 1) {
     const transfer = solTransfers[0];
+    const amountLamports = BigInt(transfer.lamports);
+    const amountSol = Number(amountLamports) / LAMPORTS_PER_SOL;
     result.directionLabel = transfer.direction === "in" ? "TRANSFER MASUK" : "TRANSFER KELUAR";
-    result.amountLabel = transfer.amount.toFixed(9).replace(/0+$/, "").replace(/\.$/, "") + " SOL";
+    result.amountLabel = formatLamports(transfer.lamports) + " SOL";
     result.counterparty = shortAddress(transfer.counterparty);
-    result.typeLabel = transfer.direction === "in" ? "Transfer SOL masuk" : "Transfer SOL keluar";
+    result.dustFlag = amountLamports <= BigInt(DUST_THRESHOLD_LAMPORTS);
+    result.typeLabel = result.dustFlag
+      ? (transfer.direction === "in" ? "Transfer SOL masuk · sangat kecil" : "Transfer SOL keluar · sangat kecil")
+      : (transfer.direction === "in" ? "Transfer SOL masuk" : "Transfer SOL keluar");
+    result.activityLabel = "System Program";
+  } else if (solTransfers.length > 1) {
+    const totalLamports = solTransfers.reduce((sum, item) => sum + BigInt(item.lamports), 0n);
+    result.directionLabel = "MULTI-TRANSFER";
+    result.amountLabel = formatLamports(totalLamports.toString()) + " SOL total";
+    result.typeLabel = "Beberapa transfer SOL";
     result.activityLabel = "System Program";
   } else if (tokenChanges.length) {
     const token = tokenChanges[0];
-    result.directionLabel = token.delta > 0 ? "TOKEN MASUK" : "TOKEN KELUAR";
-    result.amountLabel = Math.abs(token.delta).toLocaleString("en-US", { maximumFractionDigits: 9 }) + " token";
+    result.directionLabel = token.positive ? "TOKEN MASUK" : "TOKEN KELUAR";
+    result.amountLabel = token.amount + " token";
     result.counterparty = shortAddress(token.mint);
-    result.typeLabel = tokenChanges.length > 1 ? "Aktivitas beberapa token" : (token.delta > 0 ? "Token masuk" : "Token keluar");
+    result.typeLabel = tokenChanges.length > 1 ? "Aktivitas beberapa token" : (token.positive ? "Token masuk" : "Token keluar");
     result.activityLabel = "SPL Token";
   } else if (/JUP|Jupiter/i.test(allProgramIds + " " + logs)) {
     result.typeLabel = "Swap / aktivitas Jupiter";
@@ -151,20 +195,13 @@ function enrichTransaction(signatureInfo, tx, walletAddress) {
   } else if (/Tokenkeg|TokenzQd/i.test(allProgramIds)) {
     result.typeLabel = "Aktivitas token";
     result.activityLabel = "SPL Token";
-  } else {
-    result.typeLabel = signatureInfo.err === null ? "Transaksi Solana" : "Transaksi gagal";
   }
 
-  // Do not infer transfer amount from net wallet balance: it may include rent, fees, and multiple instructions.
-  if (solTransfers.length > 1) {
-    result.directionLabel = "MULTI-TRANSFER";
-    result.amountLabel = solTransfers.reduce((sum, item) => sum + item.amount, 0).toFixed(9).replace(/0+$/, "").replace(/\.$/, "") + " SOL total";
-    result.typeLabel = "Beberapa transfer SOL";
-  }
   if (signatureInfo.err !== null) {
     result.typeLabel = "Transaksi gagal";
     result.directionLabel = "";
     result.amountLabel = "";
+    result.dustFlag = false;
   }
   return result;
 }
@@ -219,8 +256,9 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       success: true,
       source: "solana-mainnet-rpc",
-      analyzerVersion: "1.7",
-      detailLevel: "parsed-instructions-and-token-balance-deltas",
+      analyzerVersion: "1.8",
+      detailLevel: "lamport-precision-fee-payer-dust-detection",
+      dustThresholdSol: DUST_THRESHOLD_LAMPORTS / LAMPORTS_PER_SOL,
       data: output,
       nextBefore: signatures.length === limit && last ? last.signature : null
     });
