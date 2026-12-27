@@ -626,13 +626,14 @@
 
   async function loadTokenPortfolio(address) {
     if (!address) return;
-    tokenPortfolioStatus.textContent = "Membaca token SPL melalui server OBSYQRA...";
+    tokenPortfolioStatus.textContent = "Membaca saldo dan metadata token melalui Helius...";
     tokenPortfolioList.replaceChildren();
     refreshTokensButton.disabled = true;
 
     try {
+      // Use the dedicated Helius DAS token metadata endpoint.
       const response = await fetch(
-        "/api/wallet?address=" + encodeURIComponent(address),
+        "/api/tokens?address=" + encodeURIComponent(address),
         {
           method: "GET",
           headers: { "accept": "application/json" },
@@ -644,7 +645,7 @@
       if (!response.ok || payload.success !== true || !Array.isArray(payload.data)) {
         const message = typeof payload.error === "string"
           ? payload.error
-          : "Server wallet API tidak memberikan data yang valid.";
+          : "Server token API tidak memberikan data yang valid.";
         throw new Error(message);
       }
 
@@ -654,14 +655,22 @@
         .map(token => {
           let raw;
           try {
-            raw = BigInt(String(token.amountRaw || "0"));
+            // v2.4 API returns rawBalance; accept older amountRaw too.
+            raw = BigInt(String(token.rawBalance ?? token.amountRaw ?? "0"));
           } catch (_) {
             return null;
           }
+
+          const decimals = Math.max(0, Math.min(30, Number(token.decimals) || 0));
           return {
             mint: String(token.mint || ""),
+            name: String(token.name || "").trim(),
+            symbol: String(token.symbol || "").trim(),
+            metadataStatus: String(token.metadataStatus || "").toUpperCase(),
             raw,
-            decimals: Math.max(0, Math.min(30, Number(token.decimals) || 0))
+            decimals,
+            amountFromApi: String(token.amount || ""),
+            logo: typeof token.logo === "string" ? token.logo : ""
           };
         })
         .filter(token => token && token.mint && token.raw > 0n)
@@ -690,7 +699,15 @@
 
         const name = document.createElement("div");
         name.className = "token-name";
-        name.textContent = "Token SPL";
+        const safeName = token.name && token.name !== "Token tidak bernama"
+          ? token.name
+          : "Nama token tidak tersedia";
+        const safeSymbol = token.symbol && token.symbol !== "UNKNOWN"
+          ? token.symbol
+          : "";
+        name.textContent = safeSymbol
+          ? safeName + " (" + safeSymbol + ")"
+          : safeName;
 
         const value = document.createElement("div");
         value.className = "token-amount";
@@ -713,8 +730,13 @@
         tokenPortfolioList.append(row);
       });
 
+      const partial = Number(payload.metadataSummary?.partial || 0);
       tokenPortfolioStatus.textContent =
-        tokens.length + " token dengan saldo positif ditemukan melalui Helius.";
+        tokens.length + " token dengan saldo positif ditemukan melalui Helius." +
+        (partial > 0
+          ? " Metadata nama/simbol belum tersedia untuk " + partial + " token."
+          : " Metadata nama dan simbol tersedia.");
+
     } catch (error) {
       tokenPortfolioStatus.textContent =
         "Token portfolio gagal dimuat: " +
