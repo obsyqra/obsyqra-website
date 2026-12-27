@@ -1,11 +1,25 @@
 // OBSYQRA Dashboard Wallet v2.0 — Multi-RPC Transaction Detail Fallback
 // Read-only Solana Mainnet RPC. No signing, transfer, swap, or key handling.
 
-const RPC_ENDPOINTS = [
-  "https://api.mainnet.solana.com",
-  "https://solana-rpc.publicnode.com",
-  "https://api.mainnet-beta.solana.com"
-];
+function getRpcEndpoints() {
+  const endpoints = [];
+
+  // Helius authenticated RPC (server-side only; never expose this key in browser code).
+  const heliusKey = process.env.HELIUS_API_KEY;
+  if (heliusKey) {
+    endpoints.push(
+      "https://mainnet.helius-rpc.com/?api-key=" + encodeURIComponent(heliusKey)
+    );
+  }
+
+  // Public fallbacks. These may rate-limit or deny requests; Helius is preferred.
+  endpoints.push(
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com"
+  );
+
+  return endpoints;
+}
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 const DUST_THRESHOLD_LAMPORTS = 10_000; // 0.00001 SOL; informational warning only.
@@ -24,9 +38,10 @@ async function rpcRequest(endpoint, method, params) {
 }
 
 async function callWithFallback(method, params, preferredEndpoint) {
+  const rpcEndpoints = getRpcEndpoints();
   const endpoints = preferredEndpoint
-    ? [preferredEndpoint, ...RPC_ENDPOINTS.filter(x => x !== preferredEndpoint)]
-    : RPC_ENDPOINTS;
+    ? [preferredEndpoint, ...rpcEndpoints.filter(x => x !== preferredEndpoint)]
+    : rpcEndpoints;
   let lastError;
   for (const endpoint of endpoints) {
     try {
@@ -272,8 +287,8 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       success: true,
       source: "solana-mainnet-rpc",
-      analyzerVersion: "2.0",
-      detailLevel: "multi-rpc-null-fallback-sol-transfer-token-activity-dust-filter",
+      analyzerVersion: "2.1-helius-rpc",
+      detailLevel: "helius-first-multi-rpc-fallback-sol-transfer-token-activity-dust-filter",
       dustThresholdSol: DUST_THRESHOLD_LAMPORTS / LAMPORTS_PER_SOL,
       data: output,
       nextBefore: signatures.length === limit && last ? last.signature : null
